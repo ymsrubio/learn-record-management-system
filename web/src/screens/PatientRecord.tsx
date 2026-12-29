@@ -89,7 +89,7 @@ export function PatientRecord() {
 
             <MedicalAlerts alerts={alerts} pendingIntake={patient.flags.pendingIntake} consentGivenOn={consentGivenOn} />
 
-            <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-start">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-start">
                 <div className="flex flex-col gap-4">
                     {patient.flags.pendingIntake && !archived && (
                         <section className="flex flex-col gap-3 rounded-lg bg-card p-4 shadow-sm">
@@ -271,7 +271,7 @@ function Detail({ label, value, last }: { label: string; value?: string | null; 
     return (
         <div className={`flex flex-col px-4 py-2 ${last ? 'pb-3' : 'border-b'}`}>
             <dt className="text-[11px] font-semibold uppercase leading-4 tracking-[0.06em] text-muted-foreground">{label}</dt>
-            <dd className={value ? '' : 'text-muted-foreground'}>{value || 'Not recorded yet'}</dd>
+            <dd className={value ? 'wrap-anywhere' : 'text-muted-foreground'}>{value || 'Not recorded yet'}</dd>
         </div>
     );
 }

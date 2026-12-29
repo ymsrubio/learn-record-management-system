@@ -257,6 +257,21 @@ describe('the note screen data and the timeline', () => {
         expect(body.note).toBeNull();
     });
 
+    it('tells a finished Intake with no alerts apart from a missing Intake', async () => {
+        const session = await signInAsDentist(app);
+        const { id, patientId } = await completedAppointment(session);
+
+        const before = await call(session, 'GET', `/api/appointments/${id}/note`, MORNING);
+        expect(before.body).toMatchObject({ alerts: [], pendingIntake: true, consentGivenOn: null });
+
+        const medical = { seriousIllness: false, bloodTransfusion: false };
+        const submitted = await call(session, 'POST', `/api/patients/${patientId}/intake`, MORNING, { ...intake, medical });
+        expect(submitted.res.status).toBe(200);
+
+        const after = await call(session, 'GET', `/api/appointments/${id}/note`, MORNING);
+        expect(after.body).toMatchObject({ alerts: [], pendingIntake: false, consentGivenOn: submitted.body.consentGivenOn });
+    });
+
     it('puts the note, its lock state and Amendments on the Patient Record timeline', async () => {
         const session = await signInAsDentist(app);
         const { id, patientId } = await completedAppointment(session);

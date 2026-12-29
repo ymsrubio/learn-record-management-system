@@ -45,6 +45,8 @@ export const treatmentNotesRoutes = new Hono<AppEnv>()
                 status: found.a.status,
             },
             alerts: history ? medicalAlerts(history) : [],
+            pendingIntake: found.patient.intakeCompletedAt === null,
+            consentGivenOn: found.patient.consentGivenOn,
             note,
         });
     })

@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
-import { CalendarPlus, ChevronLeft, ClipboardCheck, Footprints, Hourglass, Archive, Loader2, MoreVertical, Pencil, Phone, RotateCcw, TriangleAlert } from 'lucide-react';
+import { CalendarPlus, ChevronLeft, ClipboardCheck, Footprints, Hourglass, Archive, Loader2, MoreVertical, Pencil, Phone, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/Field';
 import { LockBadge } from '@/components/LockBadge';
+import { MedicalAlerts } from '@/components/MedicalAlerts';
 import { api } from '@/lib/api';
 import { clinicDateOf, clinicParts, formatDate, telHref } from '@/lib/format';
 import type { PresentedNote } from '../../../worker/notes/load';
@@ -86,15 +87,7 @@ export function PatientRecord() {
 
             {archived && <ArchivedBanner patientId={patient.id} />}
 
-            <section
-                aria-label="Medical History alerts"
-                className="flex items-start gap-2 rounded-lg bg-warning-soft px-4 py-3 font-bold text-warning"
-            >
-                <TriangleAlert className="mt-1 size-[18px] shrink-0" aria-hidden />
-                <span>
-                    {alerts.length > 0 ? alerts.join(' · ') : 'No Medical History yet. Do the Intake before treating.'}
-                </span>
-            </section>
+            <MedicalAlerts alerts={alerts} pendingIntake={patient.flags.pendingIntake} consentGivenOn={consentGivenOn} />
 
             <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-start">
                 <div className="flex flex-col gap-4">

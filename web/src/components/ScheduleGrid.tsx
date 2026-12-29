@@ -16,6 +16,7 @@ export type ScheduleAppointment = {
 export type Period = { open: number; close: number };
 
 const HOUR_PX = 88;
+const LINE_PX = 16;
 const SLOT_MINUTES = 30;
 const STATUS_LABEL = { scheduled: 'Scheduled', completed: 'Completed', cancelled: 'Cancelled', no_show: 'No-show' } as const;
 
@@ -28,20 +29,20 @@ export function visibleRange(appointments: ScheduleAppointment[], periods: Perio
 
 const px = (minutes: number, from: number) => ((minutes - from) / 60) * HOUR_PX;
 
-function StatusMark({ status }: { status: ScheduleAppointment['status'] }) {
+function StatusMark({ status, compact, labelClass }: { status: ScheduleAppointment['status']; compact: boolean; labelClass: string }) {
     const Icon = status === 'completed' ? Check : status === 'cancelled' ? Ban : status === 'no_show' ? UserX : null;
     return (
         <span
             className={cn(
-                'inline-flex items-center gap-1 text-xs font-bold',
+                'inline-flex shrink-0 items-center gap-1 text-xs font-bold',
                 status === 'completed' && 'text-success',
                 status === 'no_show' && 'text-warning',
                 status === 'cancelled' && 'text-muted-foreground',
                 status === 'scheduled' && 'text-muted-foreground',
             )}
         >
-            {Icon && <Icon className="size-3.5" aria-hidden />}
-            {STATUS_LABEL[status]}
+            {Icon && <Icon className={compact ? 'size-3' : 'size-3.5'} aria-hidden />}
+            <span className={labelClass}>{STATUS_LABEL[status]}</span>
         </span>
     );
 }
@@ -50,7 +51,10 @@ function Block({ appointment, lane, lanes, from, compact }: { appointment: Sched
     const start = minutesOf(appointment.time);
     const end = start + appointment.durationMinutes;
     const height = Math.max((appointment.durationMinutes / 60) * HOUR_PX, 28);
-    const tall = height >= 72 && !compact;
+    // How many lines of text fit. The name always gets one; the status comes before the reason.
+    const lines = Math.floor((height - 4) / LINE_PX);
+    const tall = lines >= 4 && !compact;
+    const marked = appointment.status !== 'scheduled';
     const label = `${formatMinutes(start)} to ${formatMinutes(end)}, ${appointment.patientName}${appointment.reason ? `, ${appointment.reason}` : ''}, ${STATUS_LABEL[appointment.status]}`;
     return (
         <Link
@@ -59,24 +63,38 @@ function Block({ appointment, lane, lanes, from, compact }: { appointment: Sched
             title={label}
             style={{ top: px(start, from), height: height - 2, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)` }}
             className={cn(
-                'absolute z-10 flex flex-col justify-center overflow-hidden rounded-xl px-2 text-xs leading-4 shadow-sm md:px-3',
+                '@container absolute z-10 flex flex-col justify-center overflow-hidden text-xs leading-4 shadow-sm',
+                compact ? cn('rounded-md', lanes > 1 ? 'px-px' : 'px-1') : 'rounded-xl px-2 md:px-3',
                 appointment.status === 'scheduled' && 'bg-secondary text-foreground',
                 appointment.status === 'completed' && 'border border-border bg-card text-muted-foreground',
                 appointment.status === 'no_show' && 'border border-dashed border-input bg-card text-muted-foreground',
                 appointment.status === 'cancelled' && 'border border-dashed border-input bg-card text-muted-foreground',
             )}
         >
-            <strong className={cn('truncate text-[13px] font-semibold text-foreground', appointment.status === 'cancelled' && 'line-through')}>
-                {appointment.patientName}
-            </strong>
-            {!compact && (
+            <span className="flex min-w-0 items-center justify-between gap-1">
+                <strong
+                    className={cn(
+                        'min-w-0 font-semibold text-foreground',
+                        compact ? 'overflow-hidden whitespace-nowrap text-xs' : 'truncate text-[13px] leading-4',
+                        appointment.status === 'cancelled' && 'line-through',
+                    )}
+                >
+                    {appointment.patientName}
+                </strong>
+                {marked && lines === 1 && <StatusMark status={appointment.status} compact={compact} labelClass="hidden @[200px]:inline" />}
+            </span>
+            {!compact && lines >= 3 && (
                 <span className="truncate">
                     {tall && `${formatMinutes(start)} · `}
                     {appointment.reason ?? ''}
                 </span>
             )}
-            {(tall || appointment.status !== 'scheduled') && !compact && <StatusMark status={appointment.status} />}
-            {compact && appointment.status !== 'scheduled' && <StatusMark status={appointment.status} />}
+            {lines >= 2 && (
+                <span className="flex min-w-0 items-center gap-1.5">
+                    {(marked || tall) && <StatusMark status={appointment.status} compact={compact} labelClass="hidden @[76px]:inline" />}
+                    {!compact && lines === 2 && <span className="truncate">{appointment.reason ?? ''}</span>}
+                </span>
+            )}
         </Link>
     );
 }

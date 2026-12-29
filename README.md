@@ -90,6 +90,28 @@ Create the Dentist account in production with `npm run seed:dentist -- --remote 
 
 Each pull request also gets a Preview build from Cloudflare's "Workers Builds" check. A Preview uses its own empty database, `records-db-preview`, so it never reads production data. Set up its tables with `npx wrangler d1 migrations apply records-db-preview --remote`.
 
+## Versions
+
+The version is in `package.json`, and the app shows it next to **Sign out**. It has three numbers, for example `0.2.1`:
+
+- the last one goes up for bug fixes (`patch`)
+- the middle one goes up for new features (`minor`)
+- the first one stays at `0` until the Dentist uses the app with real patients, which is `1.0.0`
+
+To make a new version:
+
+1. In a pull request, raise the number. This changes `package.json` and `package-lock.json` only. Use `minor` instead of `patch` for new features.
+
+   ```bash
+   npm version patch --no-git-tag-version
+   ```
+
+2. After the pull request is merged, mark that commit on GitHub. Use the new number.
+
+   ```bash
+   gh release create v0.2.1 --target main --generate-notes
+   ```
+
 ## Where things are
 
 | Folder | What is in it |

@@ -11,7 +11,7 @@ const MESSAGES: Record<Exclude<SignInResult, 'ok'>, string> = {
 };
 
 // Phone: a dark brand header with the form on a white sheet. From 768px: brand panel left,
-// form right (docs/design-brief.md section 1, canvas signin-phone / signin-desktop).
+// form right, edge to edge (docs/design-brief.md section 1, canvas signin-phone / signin-desktop).
 export function SignIn() {
     const queryClient = useQueryClient();
     const [email, setEmail] = useState('');
@@ -39,15 +39,15 @@ export function SignIn() {
     const border = failure === 'rejected' ? 'border-2 border-destructive' : 'border-input';
 
     return (
-        <div className="flex min-h-dvh flex-col bg-primary md:flex-row md:bg-[#eef2fe] md:p-4">
-            <div className="flex flex-1 flex-col md:flex-row md:overflow-hidden md:rounded-[32px] md:bg-card md:shadow-md">
+        <div className="flex min-h-dvh flex-col bg-primary">
+            <div className="flex flex-1 flex-col md:flex-row">
                 <section
                     aria-label="ProSmile Dental Clinic"
-                    className="relative flex h-[300px] shrink-0 flex-col justify-between overflow-hidden bg-primary px-6 pb-8 pt-14 md:h-auto md:w-[520px] md:p-12"
+                    className="relative flex h-[300px] shrink-0 flex-col justify-between overflow-hidden bg-primary px-6 pb-8 pt-14 md:h-auto md:w-[44%] md:p-12 md:pl-[max(48px,calc(env(safe-area-inset-left)+16px))]"
                 >
-                    <span aria-hidden className="absolute -left-16 -top-14 size-52 rounded-full bg-[#1b2649]" />
-                    <span aria-hidden className="absolute left-56 -top-20 size-60 rounded-full bg-[#c9d5fb]/20" />
-                    <span aria-hidden className="absolute left-60 top-10 size-36 rounded-full bg-signal/55" />
+                    <span aria-hidden className="absolute -left-16 -top-14 size-52 rounded-full bg-[#1b2649] md:-left-[133px] md:-top-[114px] md:size-[418px]" />
+                    <span aria-hidden className="absolute left-56 -top-20 size-60 rounded-full bg-[#c9d5fb]/20 md:-top-[171px] md:left-[59%] md:size-[494px]" />
+                    <span aria-hidden className="absolute left-60 top-10 size-36 rounded-full bg-signal/55 md:left-[65%] md:top-[76px] md:size-[285px]" />
                     <div className="relative flex items-center gap-3">
                         <span className="text-lg font-bold leading-6 text-white">
                             ProSmile

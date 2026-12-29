@@ -125,10 +125,10 @@ export function ScheduleGrid({
     const nowMinutes = clinicMinutesNow();
 
     return (
-        <div className="flex">
+        <div className={cn('flex', dates.length === 1 && 'pt-2')}>
             <div className="relative w-12 shrink-0 md:w-16" style={{ height: total, marginTop: dates.length > 1 ? 56 : 0 }} aria-hidden>
                 {hourMarks.map((m) => (
-                    <span key={m} className="absolute left-0 -translate-y-2 text-[13px] leading-4 text-muted-foreground" style={{ top: px(m, from) }}>
+                    <span key={m} className="absolute right-1.5 -translate-y-2 whitespace-nowrap text-xs text-muted-foreground md:right-2" style={{ top: px(m, from) }}>
                         {formatMinutes(m).replace(':00', '').replace(' ', ' ')}
                     </span>
                 ))}

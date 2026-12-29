@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
-import { ChevronLeft, Loader2, MessageSquarePlus, Pencil, TriangleAlert } from 'lucide-react';
+import { ChevronLeft, Loader2, MessageSquarePlus, Pencil } from 'lucide-react';
 import { LockBadge } from '@/components/LockBadge';
+import { MedicalAlerts } from '@/components/MedicalAlerts';
 import { Button } from '@/components/ui/button';
 import { TextArea } from '@/screens/intake/controls';
 import { api } from '@/lib/api';
@@ -48,7 +49,7 @@ export function TreatmentNote() {
         );
     }
 
-    const { appointment, alerts, note } = data;
+    const { appointment, alerts, pendingIntake, consentGivenOn, note } = data;
     const when = clinicParts(appointment.startAt);
     const canWrite = appointment.status === 'completed';
 
@@ -68,10 +69,7 @@ export function TreatmentNote() {
                 {appointment.reason ? ` · ${appointment.reason}` : ''}
             </p>
 
-            <section aria-label="Medical History alerts" className="flex items-start gap-2 rounded-lg bg-warning-soft px-4 py-3 font-bold text-warning">
-                <TriangleAlert className="mt-1 size-[18px] shrink-0" aria-hidden />
-                <span>{alerts.length > 0 ? alerts.join(' · ') : 'No Medical History yet. Do the Intake before treating.'}</span>
-            </section>
+            <MedicalAlerts alerts={alerts} pendingIntake={pendingIntake} consentGivenOn={consentGivenOn} />
 
             {!note && !canWrite && (
                 <p className="rounded-lg bg-card p-4 text-muted-foreground shadow-sm">

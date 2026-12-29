@@ -242,7 +242,7 @@ describe('Medical History alerts', () => {
         expect((await record(session, await quickAdd(session))).alerts).toEqual([]);
     });
 
-    it('list allergies first, then conditions, pregnancy and nursing, then medications', async () => {
+    it('list allergies first, then conditions, serious illness, transfusion, pregnancy, nursing and medications', async () => {
         const session = await signInAsDentist(app);
         const id = await quickAdd(session);
         await submit(
@@ -258,6 +258,10 @@ describe('Medical History alerts', () => {
                     medications: 'Warfarin 5mg',
                     allergies: ['penicillin', 'aspirin'],
                     allergiesOther: 'Latex',
+                    seriousIllness: true,
+                    seriousIllnessDetails: 'Heart bypass, 2019',
+                    bloodTransfusion: true,
+                    transfusionDates: '2015 and March 2019',
                 },
             }),
         );
@@ -267,9 +271,18 @@ describe('Medical History alerts', () => {
             'Allergy: Latex',
             'Diabetes',
             'High blood pressure',
+            'Serious illness: Heart bypass, 2019',
+            'Blood transfusion: 2015 and March 2019',
             'Pregnant',
             'Medications: Warfarin 5mg',
         ]);
+    });
+
+    it('say when a blood transfusion has no date', async () => {
+        const session = await signInAsDentist(app);
+        const id = await quickAdd(session);
+        await submit(session, id, intake({ medical: { bloodTransfusion: true } }));
+        expect((await record(session, id)).alerts).toEqual(['Blood transfusion (no date given)']);
     });
 
     it('follow a corrected Intake', async () => {

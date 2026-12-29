@@ -247,12 +247,18 @@ describe('the note screen data and the timeline', () => {
     it("returns the Patient's Medical History alerts alongside the note", async () => {
         const session = await signInAsDentist(app);
         const { id, patientId } = await completedAppointment(session);
-        const submitted = await call(session, 'POST', `/api/patients/${patientId}/intake`, MORNING, intake);
+        const medical = { ...intake.medical, seriousIllness: true, seriousIllnessDetails: 'Heart bypass, 2019', bloodTransfusion: true, transfusionDates: '2019' };
+        const submitted = await call(session, 'POST', `/api/patients/${patientId}/intake`, MORNING, { ...intake, medical });
         expect(submitted.res.status).toBe(200);
 
         const { body } = await call(session, 'GET', `/api/appointments/${id}/note`, MORNING);
 
-        expect(body.alerts).toEqual(['Allergy: Penicillin', 'Allergy: Latex']);
+        expect(body.alerts).toEqual([
+            'Allergy: Penicillin',
+            'Allergy: Latex',
+            'Serious illness: Heart bypass, 2019',
+            'Blood transfusion: 2019',
+        ]);
         expect(body.appointment).toMatchObject({ id, patientId, patientName: 'Juan Dela Cruz', status: 'completed' });
         expect(body.note).toBeNull();
     });

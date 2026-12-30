@@ -201,6 +201,9 @@ function CreateAppointment() {
     );
 }
 
+// A refusal carries a message the server wrote for the Dentist. Any other failure does not.
+class Refusal extends Error {}
+
 const statusActions = [
     { status: 'completed', label: 'Complete', icon: CheckCircle2 },
     { status: 'no_show', label: 'Mark no-show', icon: UserX },
@@ -279,15 +282,17 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
     const statusKey = ['appointments', appointment.id, 'status'];
     const changeStatus = useMutation({
         mutationKey: statusKey,
+        // Offline, the default would pause silently with the buttons disabled. Fail and say so instead.
+        networkMode: 'always',
         mutationFn: async (status: 'scheduled' | 'completed' | 'cancelled' | 'no_show') => {
             const res = await api.api.appointments[':id'].status.$post({ param: { id: appointment.id }, json: { status } });
-            if (res.status === 409) throw new Error((await res.json() as { error: string }).error);
-            return saveResult<Loaded>(res);
+            if (res.status === 409) throw new Refusal(((await res.json()) as { error: string }).error);
+            if (!res.ok) throw new Error('status');
+            return (await res.json()) as Loaded;
         },
-        onSuccess: async (result, status) => {
-            if (!result.ok) return;
+        onSuccess: async (next, status) => {
             setNotice('');
-            const refreshed = onSaved(result.data);
+            const refreshed = onSaved(next);
             if (status === 'completed') openNote();
             await refreshed;
         },
@@ -353,7 +358,11 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
             )}
             {(save.isError || changeStatus.isError) && (
                 <p role="alert" className="rounded-md bg-[var(--danger-soft)] p-3 text-destructive">
-                    {changeStatus.error?.message || "Couldn't save. Check your connection and try again."}
+                    {changeStatus.error instanceof Refusal
+                        ? changeStatus.error.message
+                        : changeStatus.isError
+                          ? "Couldn't update the status. Try again."
+                          : "Couldn't save. Check your connection and try again."}
                 </p>
             )}
 

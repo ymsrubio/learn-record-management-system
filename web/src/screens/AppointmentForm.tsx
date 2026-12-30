@@ -6,6 +6,7 @@ import { AppointmentWarnings, type Warnings } from '@/components/AppointmentWarn
 import { ArchivedNotice } from '@/components/ArchivedNotice';
 import { Field } from '@/components/Field';
 import { PatientPicker, type PickedPatient } from '@/components/PatientPicker';
+import { PossibleDuplicates } from '@/components/PossibleDuplicates';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import { useAppointmentWarnings } from '@/lib/appointment-warnings';
@@ -96,11 +97,16 @@ function CreateAppointment() {
         mutationFn: async (): Promise<{ ok: true; data: Saved } | { ok: false; errors: FieldErrors }> => {
             let patientId = picked?.id;
             if (adding) {
-                const created = await saveResult<{ patient: { id: string } }>(
+                const created = await saveResult<{ patient: PickedPatient }>(
                     await api.api.patients.$post({ json: { fullName: newName, mobilePhone: newPhone, appointment: null } }),
                 );
                 if (!created.ok) return created;
                 patientId = created.data.patient.id;
+                // The Patient is saved now. Pick them, so that if the Appointment is refused, saving
+                // again books this record instead of creating another one.
+                setPatient({ id: patientId, fullName: created.data.patient.fullName });
+                setAdding(false);
+                void queryClient.invalidateQueries({ queryKey: ['patients'] });
             }
             if (!patientId) return { ok: false, errors: { patientId: 'Choose a patient.' } };
 
@@ -155,6 +161,28 @@ function CreateAppointment() {
                     <h2 className="font-bold">New patient</h2>
                     <Field id="new-name" label="Full name" autoComplete="off" autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} error={errors.fullName} />
                     <Field id="new-phone" label="Phone" type="tel" inputMode="tel" placeholder="0917 123 4567" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} error={errors.mobilePhone} />
+                    <PossibleDuplicates
+                        name={newName}
+                        phone={newPhone}
+                        action={(p) =>
+                            p.flags.archived ? (
+                                <p className="text-sm text-muted-foreground">Open their record to restore them before booking.</p>
+                            ) : (
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    className="h-11 w-full font-bold"
+                                    onClick={() => {
+                                        setPatient({ id: p.id, fullName: p.fullName });
+                                        setAdding(false);
+                                        setErrors({});
+                                    }}
+                                >
+                                    Use this patient
+                                </Button>
+                            )
+                        }
+                    />
                     <Button type="button" variant="secondary" onClick={() => setAdding(false)}>
                         Pick an existing patient instead
                     </Button>

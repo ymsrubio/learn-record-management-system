@@ -2,9 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Info, Loader2, X } from 'lucide-react';
+import { AppointmentWarnings } from '@/components/AppointmentWarnings';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/Field';
 import { api } from '@/lib/api';
+import { useAppointmentWarnings } from '@/lib/appointment-warnings';
 import { PatientRow } from '@/components/PatientRow';
 import { duplicatesQuery, saveResult, type FieldErrors } from '@/lib/queries';
 import { useDebounced } from '@/lib/useDebounced';
@@ -33,6 +35,9 @@ export function AddPatient() {
     const dupPhone = useDebounced(mobilePhone.trim());
     const askDuplicates = dupName.length >= 2 || dupPhone.replace(/\D/g, '').length >= 4;
     const duplicates = useQuery({ ...duplicatesQuery(dupName, dupPhone), enabled: askDuplicates });
+
+    // Quick add takes no duration, so the server books 30 minutes. Check the same length.
+    const check = useAppointmentWarnings({ date, time, durationMinutes: 30 }, withAppointment && saved === null);
 
     const save = useMutation({
         // TanStack Query's useMutation wraps a write: it tracks pending/error state for us.
@@ -164,6 +169,7 @@ export function AddPatient() {
                             error={errors['appointment.time']}
                         />
                     </div>
+                    <AppointmentWarnings {...check} unsaved />
                     <Field
                         id="reason"
                         label="Reason (optional)"

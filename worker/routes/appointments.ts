@@ -174,7 +174,8 @@ export const appointmentsRoutes = new Hono<AppEnv>()
         const db = getDb(c.env);
         const found = await findAppointment(db, c.req.param('id'));
         if (!found) return c.json(NOT_FOUND, 404);
-        return c.json({ appointment: present(found.a, found.patientName, await hasNote(db, found.a.id)), warnings: await warningsFor(db, found.a) });
+        const appointment = present(found.a, found.patientName, await hasNote(db, found.a.id), found.archivedAt !== null);
+        return c.json({ appointment, warnings: await warningsFor(db, found.a) });
     })
     // Edit date, time, duration and reason. The Patient cannot change.
     .patch(

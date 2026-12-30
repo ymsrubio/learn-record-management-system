@@ -51,10 +51,14 @@ describe('archiving a Patient', () => {
         expect(rec.body.timeline.find((a: any) => a.status === 'completed').note.findings).toBe('Cavity on 16');
     });
 
-    it('tells the Treatment Note screen whether the Patient is Archived', async () => {
+    it('tells the Appointment and Treatment Note screens whether the Patient is Archived', async () => {
         const s = await signInAsDentist(app);
         const { patientId, doneId } = await patientWithHistory(s);
-        const archivedFlag = async () => (await call(s, 'GET', `/api/appointments/${doneId}/note`)).body.patientArchived;
+        const archivedFlag = async () => {
+            const note = (await call(s, 'GET', `/api/appointments/${doneId}/note`)).body.patientArchived;
+            expect((await call(s, 'GET', `/api/appointments/${doneId}`)).body.appointment.patientArchived).toBe(note);
+            return note;
+        };
 
         expect(await archivedFlag()).toBe(false);
         await archive(s, patientId);

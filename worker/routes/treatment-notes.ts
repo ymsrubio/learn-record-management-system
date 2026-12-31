@@ -48,6 +48,7 @@ export const treatmentNotesRoutes = new Hono<AppEnv>()
             alerts: history ? medicalAlerts(history) : [],
             pendingIntake: found.patient.intakeCompletedAt === null,
             consentGivenOn: found.patient.consentGivenOn,
+            patientArchived: found.patient.archivedAt !== null,
             note,
             services: (await loadServices(db, eq(appointments.id, found.a.id))).get(found.a.id) ?? NO_SERVICES,
         });

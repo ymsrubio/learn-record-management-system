@@ -3,7 +3,8 @@ import { Hono } from 'hono';
 import { clinicInstant, type AppEnv } from '../clock';
 import { endOf } from '../appointments/rules';
 import { getDb } from '../db/client';
-import { appointments, patients } from '../db/schema';
+import { appointments, medicalHistories, patients } from '../db/schema';
+import { medicalAlerts } from '../intake/alerts';
 
 const DAY_MS = 24 * 60 * 60_000;
 const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
@@ -23,6 +24,21 @@ function present(a: typeof appointments.$inferSelect, patientName: string) {
         durationMinutes: a.durationMinutes,
         reason: a.reason,
         status: a.status,
+    };
+}
+
+// What the Dentist must be careful about with the next Patient. The left join keeps a Patient with no
+// Medical History: `history` is null and there is nothing to alert on yet.
+async function loadNextPatient(db: ReturnType<typeof getDb>, patientId: string) {
+    const [row] = await db
+        .select({ intakeCompletedAt: patients.intakeCompletedAt, consentGivenOn: patients.consentGivenOn, history: medicalHistories })
+        .from(patients)
+        .leftJoin(medicalHistories, eq(medicalHistories.patientId, patients.id))
+        .where(eq(patients.id, patientId));
+    return {
+        alerts: row.history ? medicalAlerts(row.history) : [],
+        pendingIntake: row.intakeCompletedAt === null,
+        consentGivenOn: row.consentGivenOn,
     };
 }
 
@@ -74,6 +90,7 @@ export const dashboardRoutes = new Hono<AppEnv>().get('/', async (c) => {
         today,
         todaysAppointments: todayList.map((r) => present(r.a, r.patientName)),
         nextAppointmentId: next?.a.id ?? null,
+        nextPatient: next ? await loadNextPatient(db, next.a.patientId) : null,
         needsStatusUpdate: needsStatusUpdate.map((r) => present(r.a, r.patientName)),
         pendingIntake,
         nextDays,

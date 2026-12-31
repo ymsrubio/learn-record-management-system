@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Ban, CalendarCheck, CheckCircle2, FileText, Footprints, Loader2, RotateCcw, UserX, X } from 'lucide-react';
@@ -46,9 +46,9 @@ function Header({ title }: { title: string }) {
     );
 }
 
-function SaveBar({ pending, label, pendingLabel }: { pending: boolean; label: string; pendingLabel: string }) {
+function SaveBar({ pending, disabled = pending, label, pendingLabel }: { pending: boolean; disabled?: boolean; label: string; pendingLabel: string }) {
     return (
-        <Button type="submit" disabled={pending} className="h-12 text-base font-bold">
+        <Button type="submit" disabled={disabled} className="h-12 text-base font-bold">
             {pending && <Loader2 className="animate-spin" aria-hidden />}
             {pending ? pendingLabel : label}
         </Button>
@@ -230,8 +230,18 @@ function CreateAppointment() {
     );
 }
 
-// A refusal carries a message the server wrote for the Dentist. Any other failure does not.
-class Refusal extends Error {}
+// A failure whose message is written for the Dentist, by the server or here. Any other gets a general one.
+class Explained extends Error {}
+// Complete was tapped with edits the server will not take. The fields say what is wrong with each.
+class InvalidEdits extends Explained {
+    constructor(readonly fields: FieldErrors) {
+        super('Not Completed. Fix the fields marked in red, then tap Complete again.');
+    }
+}
+
+async function throwIfRefused(res: { status: number; json(): Promise<unknown> }) {
+    if (res.status === 409) throw new Explained(((await res.json()) as { error: string }).error);
+}
 
 const statusActions = [
     { status: 'completed', label: 'Complete', icon: CheckCircle2 },
@@ -275,6 +285,12 @@ function EditAppointment({ id }: { id: string }) {
 
 type Loaded = NonNullable<Awaited<ReturnType<NonNullable<ReturnType<typeof appointmentQuery>['queryFn']>>>>;
 
+function failureText(error: Error | null, saving: boolean) {
+    if (error instanceof Explained) return error.message;
+    if (saving) return "Couldn't save. Check your connection and try again.";
+    return "Couldn't update the status. Try again.";
+}
+
 const statusLabel = { scheduled: 'Scheduled', completed: 'Completed', cancelled: 'Cancelled', no_show: 'No-show' } as const;
 
 function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => Promise<void> }) {
@@ -290,14 +306,24 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
     const changed = date !== appointment.date || time !== appointment.time || duration !== appointment.durationMinutes;
     const check = useAppointmentWarnings({ date, time, durationMinutes: duration, excludeId: appointment.id }, changed);
 
+    const edited = changed || reason.trim() !== (appointment.reason ?? '');
+
+    const saveEdits = async () => {
+        const res = await api.api.appointments[':id'].$patch({
+            param: { id: appointment.id },
+            json: { date, time, durationMinutes: duration, reason },
+        });
+        await throwIfRefused(res);
+        return saveResult<Loaded>(res);
+    };
+
+    // Saving and changing the status share this key, so neither can start while the other runs.
+    const changeKey = ['appointments', appointment.id, 'change'];
     const save = useMutation({
-        mutationFn: async () =>
-            saveResult<Loaded>(
-                await api.api.appointments[':id'].$patch({
-                    param: { id: appointment.id },
-                    json: { date, time, durationMinutes: duration, reason },
-                }),
-            ),
+        mutationKey: changeKey,
+        // Offline, the default would pause silently with the buttons disabled. Fail and say so instead.
+        networkMode: 'always',
+        mutationFn: saveEdits,
         onSuccess: async (result) => {
             if (!result.ok) return setErrors(result.errors);
             setErrors({});
@@ -308,16 +334,35 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
 
     const queryClient = useQueryClient();
     const openNote = useOpenNote(appointment.id);
-    const statusKey = ['appointments', appointment.id, 'status'];
     const changeStatus = useMutation({
-        mutationKey: statusKey,
-        // Offline, the default would pause silently with the buttons disabled. Fail and say so instead.
+        mutationKey: changeKey,
         networkMode: 'always',
         mutationFn: async (status: 'scheduled' | 'completed' | 'cancelled' | 'no_show') => {
-            const res = await api.api.appointments[':id'].status.$post({ param: { id: appointment.id }, json: { status } });
-            if (res.status === 409) throw new Refusal(((await res.json()) as { error: string }).error);
-            if (!res.ok) throw new Error('status');
-            return (await res.json()) as Loaded;
+            // Complete leaves this screen, so edits still in the form are saved first or it does not happen.
+            const saveFirst = status === 'completed' && edited;
+            if (saveFirst) {
+                const result = await saveEdits().catch((error: Error) => {
+                    if (error instanceof Explained) throw error;
+                    throw new Explained("Couldn't save your changes, so this Appointment is not Completed. Check your connection and try again.");
+                });
+                if (!result.ok) throw new InvalidEdits(result.errors);
+                setErrors({});
+                await onSaved(result.data);
+            }
+            try {
+                const res = await api.api.appointments[':id'].status.$post({ param: { id: appointment.id }, json: { status } });
+                await throwIfRefused(res);
+                if (!res.ok) throw new Error('status');
+                return (await res.json()) as Loaded;
+            } catch (error) {
+                if (saveFirst && !(error instanceof Explained)) {
+                    throw new Explained("Your changes are saved, but this Appointment couldn't be Completed. Try again.");
+                }
+                throw error;
+            }
+        },
+        onError: (error) => {
+            if (error instanceof InvalidEdits) setErrors(error.fields);
         },
         onSuccess: async (next, status) => {
             setNotice('');
@@ -329,20 +374,34 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
 
     // `isPending` only updates on the next render, so a fast double tap could get past it.
     const tapStatus = (status: keyof typeof statusLabel) => {
-        if (queryClient.isMutating({ mutationKey: statusKey }) === 0) changeStatus.mutate(status);
+        if (queryClient.isMutating({ mutationKey: changeKey }) > 0) return;
+        save.reset();
+        setNotice('');
+        changeStatus.mutate(status);
     };
 
     function onSubmit(event: FormEvent) {
         event.preventDefault();
-        if (!save.isPending) save.mutate();
+        if (queryClient.isMutating({ mutationKey: changeKey }) > 0) return;
+        changeStatus.reset();
+        setNotice('');
+        save.mutate();
     }
+
+    // On a phone the fields are above the status buttons, out of sight when Complete is tapped.
+    const form = useRef<HTMLFormElement>(null);
+    useEffect(() => {
+        if (changeStatus.error instanceof InvalidEdits) form.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus();
+    }, [changeStatus.error]);
 
     const busy = save.isPending || changeStatus.isPending;
     const archived = appointment.patientArchived;
+    // Anything typed while Complete runs would be lost when the Treatment Note opens.
+    const readOnly = archived || changeStatus.isPending;
     const offered = appointment.status === 'scheduled' ? statusActions : [];
 
     return (
-        <form onSubmit={onSubmit} noValidate className="mx-auto flex max-w-[480px] flex-col gap-4">
+        <form ref={form} onSubmit={onSubmit} noValidate className="mx-auto flex max-w-[480px] flex-col gap-4">
             <Header title="Edit appointment" />
 
             <section className="flex flex-col gap-1 rounded-lg bg-card px-4 py-3 shadow-sm" aria-label="Appointment">
@@ -358,7 +417,7 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
 
             {archived && <ArchivedNotice patientId={appointment.patientId} />}
 
-            <fieldset disabled={archived} className="grid min-w-0 grid-cols-2 gap-3">
+            <fieldset disabled={readOnly} className="grid min-w-0 grid-cols-2 gap-3">
                 <Field id="date" label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} error={errors.date} />
                 <Field id="time" label="Start time" type="time" value={time} onChange={(e) => setTime(e.target.value)} error={errors.time} />
             </fieldset>
@@ -368,7 +427,7 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
                 </label>
                 <select
                     id="duration"
-                    disabled={archived}
+                    disabled={readOnly}
                     value={duration}
                     onChange={(e) => setDuration(Number(e.target.value))}
                     className="h-12 w-full rounded-md border border-input bg-card px-3 text-base disabled:opacity-50"
@@ -382,7 +441,7 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
                 {errors.durationMinutes && <p className="text-sm text-destructive">{errors.durationMinutes}</p>}
             </div>
             {changed ? <AppointmentWarnings {...check} unsaved /> : <AppointmentWarnings warnings={warnings} />}
-            <Field id="reason" label="Reason (optional)" disabled={archived} value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
+            <Field id="reason" label="Reason (optional)" disabled={readOnly} value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
 
             {notice && (
                 <p role="status" className="text-sm font-semibold text-muted-foreground">
@@ -391,15 +450,11 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
             )}
             {(save.isError || changeStatus.isError) && (
                 <p role="alert" className="rounded-md bg-[var(--danger-soft)] p-3 text-destructive">
-                    {changeStatus.error instanceof Refusal
-                        ? changeStatus.error.message
-                        : changeStatus.isError
-                          ? "Couldn't update the status. Try again."
-                          : "Couldn't save. Check your connection and try again."}
+                    {failureText(save.error ?? changeStatus.error, save.isError)}
                 </p>
             )}
 
-            {!archived && <SaveBar pending={save.isPending} label="Save changes" pendingLabel="Saving…" />}
+            {!archived && <SaveBar pending={save.isPending} disabled={busy} label="Save changes" pendingLabel="Saving…" />}
 
             {archived && appointment.statusLocked && (
                 <Button asChild variant="secondary" className="h-12">

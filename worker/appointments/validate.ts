@@ -26,10 +26,13 @@ function schedule(b: Record<string, unknown>, errors: FieldErrors): ScheduleInpu
         errors.durationMinutes = `Enter a whole number of minutes from ${MIN_DURATION_MINUTES} to ${MAX_DURATION_MINUTES}.`;
     }
 
+    return { date, time, durationMinutes: durationMinutes as number, reason: optionalReason(b, errors) };
+}
+
+function optionalReason(b: Record<string, unknown>, errors: FieldErrors): string | null {
     const reason = str(b.reason);
     if (reason.length > 500) errors.reason = 'Use 500 characters or fewer.';
-
-    return { date, time, durationMinutes: durationMinutes as number, reason: reason || null };
+    return reason || null;
 }
 
 export const startOf = (a: ScheduleInput) => clinicInstant(a.date, a.time);
@@ -49,9 +52,21 @@ export function parseEdit(body: unknown): Result<ScheduleInput> {
     return Object.keys(errors).length > 0 ? { ok: false, errors } : { ok: true, value };
 }
 
-export function parseWalkIn(body: unknown): Result<{ patientId: string }> {
-    const patientId = str(isObject(body) ? body.patientId : '');
-    return patientId ? { ok: true, value: { patientId } } : { ok: false, errors: { patientId: 'Choose a patient.' } };
+// The warnings check arrives as query text, so the duration is turned into a number first. Unlike
+// create, it has no default: anything but digits becomes NaN and gets the usual message.
+export function parseWarningsQuery(query: Record<string, unknown>): Result<ScheduleInput & { excludeId?: string }> {
+    const minutes = str(query.durationMinutes);
+    const parsed = parseEdit({ date: query.date, time: query.time, durationMinutes: /^\d+$/.test(minutes) ? Number(minutes) : NaN });
+    return parsed.ok ? { ok: true, value: { ...parsed.value, excludeId: str(query.excludeId) || undefined } } : parsed;
+}
+
+export function parseWalkIn(body: unknown): Result<{ patientId: string; reason: string | null }> {
+    const b = isObject(body) ? body : {};
+    const errors: FieldErrors = {};
+    const patientId = str(b.patientId);
+    if (!patientId) errors.patientId = 'Choose a patient.';
+    const reason = optionalReason(b, errors);
+    return Object.keys(errors).length > 0 ? { ok: false, errors } : { ok: true, value: { patientId, reason } };
 }
 
 export function parseStatus(body: unknown): Result<{ status: Status }> {

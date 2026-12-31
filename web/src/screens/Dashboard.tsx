@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import type { InferResponseType } from 'hono/client';
 import { Link } from 'react-router';
-import { Ban, CheckCircle2, Hourglass, Plus, UserPlus, UserX } from 'lucide-react';
+import { Hourglass, Plus, UserPlus } from 'lucide-react';
+import { NextPatientCard } from '@/components/NextPatientCard';
+import { StatusActions } from '@/components/StatusActions';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
+import { telHref } from '@/lib/format';
 import { dashboardQuery } from '@/lib/queries';
 import { dayName, dayNumber, formatMinutes, minutesOf } from '@/lib/schedule';
 import { cn } from '@/lib/utils';
@@ -14,11 +17,6 @@ type Item = Summary['todaysAppointments'][number];
 type Status = Item['status'];
 
 const STATUS_LABEL: Record<Status, string> = { scheduled: 'Scheduled', completed: 'Completed', cancelled: 'Cancelled', no_show: 'No-show' };
-const ACTIONS = [
-    { status: 'completed', label: 'Complete', icon: CheckCircle2 },
-    { status: 'cancelled', label: 'Cancel', icon: Ban },
-    { status: 'no_show', label: 'No-show', icon: UserX },
-] as const;
 
 // docs/design-brief.md section 2. One request feeds four sections; the empty ones are hidden.
 export function Dashboard() {
@@ -67,30 +65,37 @@ function NewClinic() {
 
 function Sections({ data }: { data: Summary }) {
     const today = data.todaysAppointments;
+    const next = today.find((a) => a.id === data.nextAppointmentId);
+    const others = today.filter((a) => a !== next);
     return (
         <>
-            <section aria-labelledby="today-h" className="flex flex-col gap-3">
-                <h2 id="today-h" className="text-lg font-bold">
-                    Today's appointments
-                </h2>
-                {today.length === 0 ? (
-                    <div className="flex flex-col items-center gap-3 rounded-lg bg-card p-6 text-center shadow-sm">
-                        <p className="font-semibold">No appointments today</p>
-                        <Button asChild className="h-12 w-full max-w-[320px]">
-                            <Link to="/appointments/new">
-                                <Plus aria-hidden />
-                                Create appointment
-                            </Link>
-                        </Button>
-                    </div>
-                ) : (
-                    <ul className="flex flex-col gap-2">
-                        {today.map((a) => (
-                            <AppointmentCard key={a.id} appointment={a} isNext={a.id === data.nextAppointmentId} />
-                        ))}
-                    </ul>
-                )}
-            </section>
+            {/* The key gives each next Appointment a fresh card, so the actions never stay open for the wrong Patient. */}
+            {next && data.nextPatient && <NextPatientCard key={next.id} appointment={next} patient={data.nextPatient} />}
+
+            {(others.length > 0 || !next) && (
+                <section aria-labelledby="today-h" className="flex flex-col gap-3">
+                    <h2 id="today-h" className="text-lg font-bold">
+                        Today's appointments
+                    </h2>
+                    {today.length === 0 ? (
+                        <div className="flex flex-col items-center gap-3 rounded-lg bg-card p-6 text-center shadow-sm">
+                            <p className="font-semibold">No appointments today</p>
+                            <Button asChild className="h-12 w-full max-w-[320px]">
+                                <Link to="/appointments/new">
+                                    <Plus aria-hidden />
+                                    Create appointment
+                                </Link>
+                            </Button>
+                        </div>
+                    ) : (
+                        <ul className="flex flex-col gap-2">
+                            {others.map((a) => (
+                                <AppointmentCard key={a.id} appointment={a} />
+                            ))}
+                        </ul>
+                    )}
+                </section>
+            )}
 
             {data.needsStatusUpdate.length > 0 && (
                 <section aria-labelledby="needs-h" className="flex flex-col gap-3">
@@ -113,13 +118,17 @@ function Sections({ data }: { data: Summary }) {
                     <ul className="flex flex-col gap-2">
                         {data.pendingIntake.map((p) => (
                             <li key={p.id} className="flex items-center justify-between gap-3 rounded-lg bg-card p-4 shadow-sm">
-                                <Link to={`/patients/${p.id}`} className="min-w-0">
-                                    <span className="flex items-center gap-2 font-bold">
+                                <div className="min-w-0">
+                                    <Link to={`/patients/${p.id}`} className="flex min-h-11 items-center gap-2 font-bold">
                                         <span className="truncate">{p.fullName}</span>
                                         <Hourglass className="size-4 shrink-0 text-warning" aria-hidden />
-                                    </span>
-                                    {p.mobilePhone && <span className="block text-sm text-muted-foreground">{p.mobilePhone}</span>}
-                                </Link>
+                                    </Link>
+                                    {p.mobilePhone && (
+                                        <a href={telHref(p.mobilePhone)} className="flex min-h-11 w-fit items-center text-sm font-bold text-signal">
+                                            {p.mobilePhone}
+                                        </a>
+                                    )}
+                                </div>
                                 <Button asChild variant="secondary" className="h-11 shrink-0">
                                     <Link to={`/patients/${p.id}/intake`}>Start Intake</Link>
                                 </Button>
@@ -157,23 +166,12 @@ function Sections({ data }: { data: Summary }) {
 }
 
 // Tapping a card opens its status actions in place, so a status change takes two taps.
-function AppointmentCard({ appointment: a, isNext = false, withDate = false }: { appointment: Item; isNext?: boolean; withDate?: boolean }) {
+function AppointmentCard({ appointment: a, withDate = false }: { appointment: Item; withDate?: boolean }) {
     const [open, setOpen] = useState(false);
-    const client = useQueryClient();
-    const change = useMutation({
-        mutationFn: async (status: Status) => {
-            const res = await api.api.appointments[':id'].status.$post({ param: { id: a.id }, json: { status } });
-            if (!res.ok) throw new Error('status');
-        },
-        onSuccess: () => {
-            setOpen(false);
-            return client.invalidateQueries({ queryKey: ['appointments'] });
-        },
-    });
 
     const time = formatMinutes(minutesOf(a.time));
     return (
-        <li className={cn('rounded-lg bg-card shadow-sm', isNext && 'ring-2 ring-signal')}>
+        <li className="rounded-lg bg-card shadow-sm">
             <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-14 w-full items-center gap-3 rounded-lg p-4 text-left">
                 <span className="w-20 shrink-0 text-sm font-semibold">
                     {withDate && <span className="block text-muted-foreground">{`${dayName(a.date)} ${dayNumber(a.date)}`}</span>}
@@ -183,29 +181,11 @@ function AppointmentCard({ appointment: a, isNext = false, withDate = false }: {
                     <span className={cn('block truncate font-bold', a.status === 'cancelled' && 'line-through')}>{a.patientName}</span>
                     {a.reason && <span className="block truncate text-sm text-muted-foreground">{a.reason}</span>}
                 </span>
-                {isNext && <span className="shrink-0 rounded-full bg-signal px-2 py-0.5 text-xs font-bold text-white">Next</span>}
                 <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-xs font-semibold">{STATUS_LABEL[a.status]}</span>
             </button>
             {open && (
-                <div className="flex flex-col gap-2 px-4 pb-4">
-                    {change.isError && (
-                        <p role="alert" className="text-sm font-semibold text-destructive">
-                            Couldn't update the status. Try again.
-                        </p>
-                    )}
-                    {a.status === 'scheduled' && (
-                        <div className="grid grid-cols-3 gap-2">
-                            {ACTIONS.map(({ status, label, icon: Icon }) => (
-                                <Button key={status} type="button" variant="secondary" className="h-12 px-2" disabled={change.isPending} onClick={() => change.mutate(status)}>
-                                    <Icon aria-hidden />
-                                    {label}
-                                </Button>
-                            ))}
-                        </div>
-                    )}
-                    <Button asChild variant="ghost" className="h-11">
-                        <Link to={`/appointments/${a.id}`}>Open appointment</Link>
-                    </Button>
+                <div className="px-4 pb-4">
+                    <StatusActions appointment={a} onChanged={() => setOpen(false)} />
                 </div>
             )}
         </li>

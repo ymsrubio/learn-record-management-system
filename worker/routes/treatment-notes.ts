@@ -3,11 +3,12 @@ import { Hono } from 'hono';
 import { validator } from 'hono/validator';
 import type { AppEnv } from '../clock';
 import { getDb } from '../db/client';
-import { amendments, appointments, medicalHistories, patients, treatmentNotes } from '../db/schema';
+import { amendments, appointments, medicalHistories, patients, services, treatmentNotes } from '../db/schema';
 import { medicalAlerts } from '../intake/alerts';
 import { loadNotes } from '../notes/load';
 import { isLocked } from '../notes/rules';
-import { parseAmendment, parseNote } from '../notes/validate';
+import { parseAmendment, parseNewNote, parseNote, type NewNoteInput } from '../notes/validate';
+import { loadServices, NO_SERVICES } from '../services/load';
 
 type Db = ReturnType<typeof getDb>;
 
@@ -47,17 +48,22 @@ export const treatmentNotesRoutes = new Hono<AppEnv>()
             alerts: history ? medicalAlerts(history) : [],
             pendingIntake: found.patient.intakeCompletedAt === null,
             consentGivenOn: found.patient.consentGivenOn,
+            patientArchived: found.patient.archivedAt !== null,
             note,
+            services: (await loadServices(db, eq(appointments.id, found.a.id))).get(found.a.id) ?? NO_SERVICES,
         });
     })
     .post(
         '/:id/note',
         validator('json', (body, c) => {
-            const parsed = parseNote(body);
-            return parsed.ok ? parsed.value : c.json({ errors: parsed.errors }, 400);
+            const parsed = parseNewNote(body);
+            if (!parsed.ok) return c.json({ errors: parsed.errors }, 400);
+            const { note, services } = parsed.value;
+            // `services` stays optional in the RPC client's type: a note without them is "no charge".
+            return { ...note, services } as NewNoteInput['note'] & { services?: NewNoteInput['services'] };
         }),
         async (c) => {
-            const input = c.req.valid('json');
+            const { services: lines = [], ...input } = c.req.valid('json');
             const db = getDb(c.env);
             const found = await findAppointment(db, c.req.param('id'));
             if (!found) return c.json(NOT_FOUND, 404);
@@ -68,13 +74,22 @@ export const treatmentNotesRoutes = new Hono<AppEnv>()
 
             const now = c.var.clock.now();
             const by = c.var.user.id;
-            const inserted = await db
+            const insertNote = db
                 .insert(treatmentNotes)
-                .values({ appointmentId: found.a.id, ...input, writtenBy: by, writtenAt: now, updatedAt: now, updatedBy: by })
-                .onConflictDoNothing()
-                .returning({ id: treatmentNotes.id });
-            // The unique index on appointment_id decides a race between two saves, not a prior read.
-            if (inserted.length === 0) {
+                .values({ appointmentId: found.a.id, ...input, writtenBy: by, writtenAt: now, updatedAt: now, updatedBy: by });
+            try {
+                // db.batch is one transaction: the note and all its Services are saved, or none are.
+                // One INSERT per Service, because D1 allows only 100 bound values in a statement.
+                await db.batch([
+                    insertNote,
+                    ...lines.map((line, position) =>
+                        db.insert(services).values({ ...line, appointmentId: found.a.id, position, recordedBy: by, recordedAt: now }),
+                    ),
+                ]);
+            } catch (err) {
+                // The unique index on appointment_id decides a race between two saves, not a prior read.
+                const existing = await loadNotes(db, [found.a.id], c.var.clock.today());
+                if (existing.size === 0) throw err;
                 return c.json({ error: 'This Appointment already has a Treatment Note.', code: 'note_exists' }, 409);
             }
             const note = (await loadNotes(db, [found.a.id], c.var.clock.today())).get(found.a.id);

@@ -3,10 +3,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Ban, CalendarCheck, CheckCircle2, FileText, Footprints, Loader2, RotateCcw, UserX, X } from 'lucide-react';
 import { AppointmentWarnings, type Warnings } from '@/components/AppointmentWarnings';
+import { ArchivedNotice } from '@/components/ArchivedNotice';
 import { Field } from '@/components/Field';
 import { PatientPicker, type PickedPatient } from '@/components/PatientPicker';
+import { PossibleDuplicates } from '@/components/PossibleDuplicates';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
+import { useAppointmentWarnings } from '@/lib/appointment-warnings';
+import { useOpenNote } from '@/lib/open-note';
 import { appointmentQuery, saveResult, type FieldErrors } from '@/lib/queries';
 
 type Saved = {
@@ -87,15 +91,22 @@ function CreateAppointment() {
     });
     const picked = patient ?? (presetId && preset.data ? { id: preset.data.id, fullName: preset.data.fullName } : null);
 
+    const check = useAppointmentWarnings({ date, time, durationMinutes: duration }, !walkIn && saved === null);
+
     const save = useMutation({
         mutationFn: async (): Promise<{ ok: true; data: Saved } | { ok: false; errors: FieldErrors }> => {
             let patientId = picked?.id;
             if (adding) {
-                const created = await saveResult<{ patient: { id: string } }>(
+                const created = await saveResult<{ patient: PickedPatient }>(
                     await api.api.patients.$post({ json: { fullName: newName, mobilePhone: newPhone, appointment: null } }),
                 );
                 if (!created.ok) return created;
                 patientId = created.data.patient.id;
+                // The Patient is saved now. Pick them, so that if the Appointment is refused, saving
+                // again books this record instead of creating another one.
+                setPatient({ id: patientId, fullName: created.data.patient.fullName });
+                setAdding(false);
+                void queryClient.invalidateQueries({ queryKey: ['patients'] });
             }
             if (!patientId) return { ok: false, errors: { patientId: 'Choose a patient.' } };
 
@@ -109,7 +120,9 @@ function CreateAppointment() {
             if (!result.ok) return setErrors(result.errors);
             setErrors({});
             await queryClient.invalidateQueries({ queryKey: ['patients'] });
-            await queryClient.invalidateQueries({ queryKey: ['appointments'] });
+            // Only mark them stale. Refetching here would run this form's own check again, which would
+            // find the Appointment just saved and hold up the next line until it answered.
+            await queryClient.invalidateQueries({ queryKey: ['appointments'], refetchType: 'none' });
             setSaved(result.data);
         },
     });
@@ -148,6 +161,28 @@ function CreateAppointment() {
                     <h2 className="font-bold">New patient</h2>
                     <Field id="new-name" label="Full name" autoComplete="off" autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} error={errors.fullName} />
                     <Field id="new-phone" label="Phone" type="tel" inputMode="tel" placeholder="0917 123 4567" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} error={errors.mobilePhone} />
+                    <PossibleDuplicates
+                        name={newName}
+                        phone={newPhone}
+                        action={(p) =>
+                            p.flags.archived ? (
+                                <p className="text-sm text-muted-foreground">Open their record to restore them before booking.</p>
+                            ) : (
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    className="h-11 w-full font-bold"
+                                    onClick={() => {
+                                        setPatient({ id: p.id, fullName: p.fullName });
+                                        setAdding(false);
+                                        setErrors({});
+                                    }}
+                                >
+                                    Use this patient
+                                </Button>
+                            )
+                        }
+                    />
                     <Button type="button" variant="secondary" onClick={() => setAdding(false)}>
                         Pick an existing patient instead
                     </Button>
@@ -184,6 +219,7 @@ function CreateAppointment() {
                             ))}
                         </select>
                     </div>
+                    <AppointmentWarnings {...check} unsaved />
                     <Field id="reason" label="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
                 </>
             )}
@@ -194,10 +230,13 @@ function CreateAppointment() {
     );
 }
 
+// A refusal carries a message the server wrote for the Dentist. Any other failure does not.
+class Refusal extends Error {}
+
 const statusActions = [
     { status: 'completed', label: 'Complete', icon: CheckCircle2 },
-    { status: 'cancelled', label: 'Cancel', icon: Ban },
     { status: 'no_show', label: 'Mark no-show', icon: UserX },
+    { status: 'cancelled', label: 'Cancel', icon: Ban },
 ] as const;
 
 function EditAppointment({ id }: { id: string }) {
@@ -247,6 +286,10 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
     const [errors, setErrors] = useState<FieldErrors>({});
     const [notice, setNotice] = useState('');
 
+    // The saved Appointment already carries its own warnings, so only other values need a check.
+    const changed = date !== appointment.date || time !== appointment.time || duration !== appointment.durationMinutes;
+    const check = useAppointmentWarnings({ date, time, durationMinutes: duration, excludeId: appointment.id }, changed);
+
     const save = useMutation({
         mutationFn: async () =>
             saveResult<Loaded>(
@@ -263,18 +306,31 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
         },
     });
 
+    const queryClient = useQueryClient();
+    const openNote = useOpenNote(appointment.id);
+    const statusKey = ['appointments', appointment.id, 'status'];
     const changeStatus = useMutation({
+        mutationKey: statusKey,
+        // Offline, the default would pause silently with the buttons disabled. Fail and say so instead.
+        networkMode: 'always',
         mutationFn: async (status: 'scheduled' | 'completed' | 'cancelled' | 'no_show') => {
             const res = await api.api.appointments[':id'].status.$post({ param: { id: appointment.id }, json: { status } });
-            if (res.status === 409) throw new Error((await res.json() as { error: string }).error);
-            return saveResult<Loaded>(res);
+            if (res.status === 409) throw new Refusal(((await res.json()) as { error: string }).error);
+            if (!res.ok) throw new Error('status');
+            return (await res.json()) as Loaded;
         },
-        onSuccess: async (result) => {
-            if (!result.ok) return;
+        onSuccess: async (next, status) => {
             setNotice('');
-            await onSaved(result.data);
+            const refreshed = onSaved(next);
+            if (status === 'completed') openNote();
+            await refreshed;
         },
     });
+
+    // `isPending` only updates on the next render, so a fast double tap could get past it.
+    const tapStatus = (status: keyof typeof statusLabel) => {
+        if (queryClient.isMutating({ mutationKey: statusKey }) === 0) changeStatus.mutate(status);
+    };
 
     function onSubmit(event: FormEvent) {
         event.preventDefault();
@@ -282,6 +338,7 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
     }
 
     const busy = save.isPending || changeStatus.isPending;
+    const archived = appointment.patientArchived;
     const offered = appointment.status === 'scheduled' ? statusActions : [];
 
     return (
@@ -299,21 +356,22 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
                 </p>
             </section>
 
-            <AppointmentWarnings warnings={warnings} />
+            {archived && <ArchivedNotice patientId={appointment.patientId} />}
 
-            <div className="grid grid-cols-2 gap-3">
+            <fieldset disabled={archived} className="grid min-w-0 grid-cols-2 gap-3">
                 <Field id="date" label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} error={errors.date} />
                 <Field id="time" label="Start time" type="time" value={time} onChange={(e) => setTime(e.target.value)} error={errors.time} />
-            </div>
+            </fieldset>
             <div className="flex flex-col gap-2">
                 <label htmlFor="duration" className="text-sm font-semibold leading-5">
                     Duration
                 </label>
                 <select
                     id="duration"
+                    disabled={archived}
                     value={duration}
                     onChange={(e) => setDuration(Number(e.target.value))}
-                    className="h-12 w-full rounded-md border border-input bg-card px-3 text-base"
+                    className="h-12 w-full rounded-md border border-input bg-card px-3 text-base disabled:opacity-50"
                 >
                     {[...new Set([...DURATIONS, appointment.durationMinutes])].sort((a, b) => a - b).map((m) => (
                         <option key={m} value={m}>
@@ -323,7 +381,8 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
                 </select>
                 {errors.durationMinutes && <p className="text-sm text-destructive">{errors.durationMinutes}</p>}
             </div>
-            <Field id="reason" label="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
+            {changed ? <AppointmentWarnings {...check} unsaved /> : <AppointmentWarnings warnings={warnings} />}
+            <Field id="reason" label="Reason (optional)" disabled={archived} value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
 
             {notice && (
                 <p role="status" className="text-sm font-semibold text-muted-foreground">
@@ -332,44 +391,66 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
             )}
             {(save.isError || changeStatus.isError) && (
                 <p role="alert" className="rounded-md bg-[var(--danger-soft)] p-3 text-destructive">
-                    {changeStatus.error?.message || "Couldn't save. Check your connection and try again."}
+                    {changeStatus.error instanceof Refusal
+                        ? changeStatus.error.message
+                        : changeStatus.isError
+                          ? "Couldn't update the status. Try again."
+                          : "Couldn't save. Check your connection and try again."}
                 </p>
             )}
 
-            <SaveBar pending={save.isPending} label="Save changes" pendingLabel="Saving…" />
+            {!archived && <SaveBar pending={save.isPending} label="Save changes" pendingLabel="Saving…" />}
 
-            <section aria-label="Status" className="flex flex-col gap-2">
-                <h2 className="font-bold">Status</h2>
-                {offered.map(({ status, label, icon: Icon }) => (
-                    <Button key={status} type="button" variant="secondary" className="h-12" disabled={busy} onClick={() => changeStatus.mutate(status)}>
-                        <Icon aria-hidden />
-                        {label}
-                    </Button>
-                ))}
-                {appointment.status === 'completed' && (
-                    <Button asChild className="h-12">
-                        <Link to={`/appointments/${appointment.id}/note`}>
-                            <FileText aria-hidden />
-                            {appointment.statusLocked ? 'Open Treatment Note' : 'Write Treatment Note'}
-                        </Link>
-                    </Button>
-                )}
-                {appointment.statusLocked && (
-                    <p className="text-sm text-muted-foreground">This Appointment has a Treatment Note, so it stays Completed.</p>
-                )}
-                {appointment.status !== 'scheduled' && (
-                    <Button
-                        type="button"
-                        variant="secondary"
-                        className="h-12"
-                        disabled={busy || appointment.statusLocked}
-                        onClick={() => changeStatus.mutate('scheduled')}
-                    >
-                        <RotateCcw aria-hidden />
-                        Back to Scheduled
-                    </Button>
-                )}
-            </section>
+            {archived && appointment.statusLocked && (
+                <Button asChild variant="secondary" className="h-12">
+                    <Link to={`/appointments/${appointment.id}/note`}>
+                        <FileText aria-hidden />
+                        Open Treatment Note
+                    </Link>
+                </Button>
+            )}
+
+            {!archived && (
+                <section aria-label="Status" className="flex flex-col gap-2">
+                    <h2 className="font-bold">Status</h2>
+                    {offered.map(({ status, label, icon: Icon }) => (
+                        <Button
+                            key={status}
+                            type="button"
+                            variant={status === 'completed' ? 'default' : 'secondary'}
+                            className="h-12"
+                            disabled={busy}
+                            onClick={() => tapStatus(status)}
+                        >
+                            <Icon aria-hidden />
+                            {label}
+                        </Button>
+                    ))}
+                    {appointment.status === 'completed' && (
+                        <Button asChild className="h-12">
+                            <Link to={`/appointments/${appointment.id}/note`}>
+                                <FileText aria-hidden />
+                                {appointment.statusLocked ? 'Open Treatment Note' : 'Write Treatment Note'}
+                            </Link>
+                        </Button>
+                    )}
+                    {appointment.statusLocked && (
+                        <p className="text-sm text-muted-foreground">This Appointment has a Treatment Note, so it stays Completed.</p>
+                    )}
+                    {appointment.status !== 'scheduled' && (
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            className="h-12"
+                            disabled={busy || appointment.statusLocked}
+                            onClick={() => tapStatus('scheduled')}
+                        >
+                            <RotateCcw aria-hidden />
+                            Back to Scheduled
+                        </Button>
+                    )}
+                </section>
+            )}
         </form>
     );
 }

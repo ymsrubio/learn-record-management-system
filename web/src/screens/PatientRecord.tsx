@@ -1,14 +1,17 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { CalendarPlus, ChevronLeft, ClipboardCheck, Footprints, Hourglass, Archive, Loader2, MoreVertical, Pencil, Phone, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/Field';
+import { IntakeHistory } from '@/components/IntakeHistory';
 import { LockBadge } from '@/components/LockBadge';
 import { MedicalAlerts } from '@/components/MedicalAlerts';
+import { TimelineServices } from '@/components/Services';
 import { api } from '@/lib/api';
 import { clinicDateOf, clinicParts, formatDate, telHref } from '@/lib/format';
 import type { PresentedNote } from '../../../worker/notes/load';
+import type { AppointmentServices } from '../../../worker/services/load';
 import { patientRecordQuery, saveResult, type FieldErrors } from '@/lib/queries';
 
 const statusLabel = { scheduled: 'Scheduled', completed: 'Completed', cancelled: 'Cancelled', no_show: 'No-show' } as const;
@@ -42,7 +45,7 @@ export function PatientRecord() {
         );
     }
 
-    const { patient, alerts, timeline, details, guardian, consentGivenOn } = data;
+    const { patient, alerts, timeline, details, guardian, consentGivenOn, medicalHistory, dentalHistory } = data;
     const first = patient.fullName.split(/\s+/)[0];
     const archived = patient.flags.archived;
 
@@ -132,23 +135,36 @@ export function PatientRecord() {
                                 <Detail label="Previous surname" value={details.previousSurname} />
                                 <Detail label="Sex" value={details.sex && (details.sex === 'female' ? 'Female' : 'Male')} />
                                 <Detail label="Occupation" value={details.occupation} />
-                                <Detail label="Landline" value={details.landline} />
+                                <Detail label="Landline" value={details.landline && <PhoneLink phone={details.landline} />} />
                                 <Detail label="Email" value={details.email} />
                                 <Detail label="Address" value={details.address} />
                                 <Detail
                                     label="Emergency contact"
-                                    value={details.emergencyContactName && `${details.emergencyContactName} · ${details.emergencyContactPhone}`}
+                                    value={
+                                        details.emergencyContactName && (
+                                            <>
+                                                {details.emergencyContactName}
+                                                {details.emergencyContactPhone && <PhoneLink phone={details.emergencyContactPhone} />}
+                                            </>
+                                        )
+                                    }
                                 />
                                 <Detail label="Brief patient history" value={details.patientHistory} />
                                 {guardian && (
                                     <Detail
                                         label="Guardian"
-                                        value={`${guardian.name} (${guardian.relationship}) · ${guardian.phone}`}
+                                        value={
+                                            <>
+                                                {guardian.name} ({guardian.relationship})
+                                                <PhoneLink phone={guardian.phone} />
+                                            </>
+                                        }
                                     />
                                 )}
                                 <Detail label="Consent given" value={consentGivenOn && formatDate(consentGivenOn)} last />
                             </dl>
                         )}
+                        <IntakeHistory key={patient.id} dental={dentalHistory} medical={medicalHistory} />
                     </section>
                 </div>
 
@@ -203,7 +219,7 @@ export function PatientRecord() {
                                             <span className="text-sm text-muted-foreground">{when.time}</span>
                                         </span>
                                     </Link>
-                                    {a.note && <TimelineNote appointmentId={a.id} note={a.note} />}
+                                    {a.note && <TimelineNote appointmentId={a.id} note={a.note} services={a.services} />}
                                     {!a.note && a.status === 'completed' && !archived && (
                                         <Link to={`/appointments/${a.id}/note`} className="flex h-11 items-center border-t px-4 font-bold text-signal">
                                             Write Treatment Note
@@ -242,7 +258,7 @@ export function PatientRecord() {
     );
 }
 
-function TimelineNote({ appointmentId, note }: { appointmentId: string; note: PresentedNote }) {
+function TimelineNote({ appointmentId, note, services }: { appointmentId: string; note: PresentedNote; services: AppointmentServices }) {
     return (
         <div className="flex flex-col gap-2 border-t px-4 py-3">
             <Link to={`/appointments/${appointmentId}/note`} className="flex flex-col gap-1">
@@ -254,6 +270,11 @@ function TimelineNote({ appointmentId, note }: { appointmentId: string; note: Pr
                 <span className="line-clamp-3 whitespace-pre-wrap"><b>Treatment done:</b> {note.treatmentDone}</span>
                 {note.nextSteps && <span className="line-clamp-3 whitespace-pre-wrap"><b>Next steps:</b> {note.nextSteps}</span>}
             </Link>
+            {services.lines.length > 0 && (
+                <Link to={`/appointments/${appointmentId}/note`} aria-label="Open the Services">
+                    <TimelineServices services={services} />
+                </Link>
+            )}
             {note.amendments.map((am) => (
                 <div key={am.id} className="rounded-md bg-muted p-3 ring-1 ring-border">
                     <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Amendment</p>
@@ -267,7 +288,16 @@ function TimelineNote({ appointmentId, note }: { appointmentId: string; note: Pr
     );
 }
 
-function Detail({ label, value, last }: { label: string; value?: string | null; last?: boolean }) {
+// On its own line, so the tap target is a full 44px high and does not crowd the name above it.
+function PhoneLink({ phone }: { phone: string }) {
+    return (
+        <a href={telHref(phone)} className="flex min-h-11 w-fit items-center font-bold text-signal">
+            {phone}
+        </a>
+    );
+}
+
+function Detail({ label, value, last }: { label: string; value?: ReactNode; last?: boolean }) {
     return (
         <div className={`flex flex-col px-4 py-2 ${last ? 'pb-3' : 'border-b'}`}>
             <dt className="text-[11px] font-semibold uppercase leading-4 tracking-[0.06em] text-muted-foreground">{label}</dt>

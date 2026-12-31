@@ -375,6 +375,57 @@ describe('Walk-in', () => {
     });
 });
 
+describe('Medical History alerts on an Appointment', () => {
+    const intake = (medical: Record<string, unknown>) => ({
+        personal: {
+            fullName: 'Maria Santos', birthdate: '1990-03-14', sex: 'female', occupation: 'Teacher', mobilePhone: '09171234567',
+            address: '12 Rizal St', emergencyContactName: 'Ben Santos', emergencyContactPhone: '09181112222',
+        },
+        medical: { seriousIllness: false, bloodTransfusion: false, pregnant: false, nursing: false, birthControl: false, ...medical },
+        dental: { visitReason: 'Toothache', brushFrequency: 'Twice a day', flossFrequency: 'Rarely' },
+        consent: true,
+    });
+
+    // Every answer that a screen can take an Appointment from.
+    async function everywhere(session: Session, patientId: string) {
+        const booked = await book(session, patientId);
+        const id = booked.body.appointment.id;
+        const edited = await call(session, `/api/appointments/${id}`, { method: 'PATCH', body: { date: '2026-11-03', time: '10:00' } });
+        const status = await call(session, `/api/appointments/${id}/status`, { body: { status: 'no_show' } });
+        const one = await call(session, `/api/appointments/${id}`);
+        const list = await call(session, '/api/appointments?from=2026-11-03&to=2026-11-03');
+        return [booked.body.appointment, edited.body.appointment, status.body.appointment, one.body.appointment, list.body[0]].map((a) => a.medical);
+    }
+
+    it('are the same, in the same order, as on the Patient Record', async () => {
+        const session = await signInAsDentist(app);
+        const patientId = await addPatient(session);
+        const done = await call(session, `/api/patients/${patientId}/intake`, {
+            body: intake({ allergies: ['penicillin'], allergiesOther: 'Latex', medications: 'Warfarin', pregnant: true }),
+        });
+        expect(done.res.status).toBe(200);
+
+        const record = (await call(session, `/api/patients/${patientId}`)).body;
+        expect(record.alerts).toEqual(['Allergy: Penicillin', 'Allergy: Latex', 'Pregnant', 'Medications: Warfarin']);
+        for (const medical of await everywhere(session, patientId)) {
+            expect(medical).toEqual({ alerts: record.alerts, pendingIntake: false, consentGivenOn: record.consentGivenOn });
+        }
+    });
+
+    it('tell a Pending Intake Patient apart from one with nothing to alert on', async () => {
+        const session = await signInAsDentist(app);
+        const pending = await addPatient(session);
+        for (const medical of await everywhere(session, pending)) {
+            expect(medical).toEqual({ alerts: [], pendingIntake: true, consentGivenOn: null });
+        }
+
+        const done = await call(session, `/api/patients/${pending}/intake`, { body: intake({}) });
+        expect(done.res.status).toBe(200);
+        const { body } = await call(session, '/api/appointments?from=2026-11-03&to=2026-11-03');
+        expect(body[0].medical).toMatchObject({ alerts: [], pendingIntake: false });
+    });
+});
+
 describe('listing Appointments by date', () => {
     it('returns the clinic days in the range, oldest first, with Patient names', async () => {
         const session = await signInAsDentist(app);

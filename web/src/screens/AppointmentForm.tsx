@@ -6,6 +6,7 @@ import { AppointmentWarnings, type Warnings } from '@/components/AppointmentWarn
 import { WalkInStart } from '@/components/WalkInStart';
 import { ArchivedNotice } from '@/components/ArchivedNotice';
 import { Field } from '@/components/Field';
+import { MedicalAlerts } from '@/components/MedicalAlerts';
 import { PatientPicker, type PickedPatient } from '@/components/PatientPicker';
 import { PossibleDuplicates } from '@/components/PossibleDuplicates';
 import { Button } from '@/components/ui/button';
@@ -425,6 +426,8 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
                     {appointment.walkIn && <span>· Walk-in</span>}
                 </p>
             </section>
+
+            <MedicalAlerts {...appointment.medical} />
 
             {archived && <ArchivedNotice patientId={appointment.patientId} />}
 

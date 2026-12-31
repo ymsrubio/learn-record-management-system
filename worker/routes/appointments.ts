@@ -6,11 +6,29 @@ import { canChangeStatus, DEFAULT_DURATION_MINUTES, endOf, isWithinWorkingHours,
 import { parseCreate, parseEdit, parseStatus, parseWalkIn, parseWarningsQuery, startOf } from '../appointments/validate';
 import { auditOnCreate, auditOnUpdate } from '../db/audit';
 import { getDb } from '../db/client';
-import { appointments, patients, treatmentNotes } from '../db/schema';
+import { appointments, medicalHistories, patients, treatmentNotes } from '../db/schema';
+import { medicalAlerts } from '../intake/alerts';
 import { isCalendarDate } from '../patients/validate';
 
 type Db = ReturnType<typeof getDb>;
 type AppointmentRow = typeof appointments.$inferSelect;
+
+// What an Appointment shows about its Patient. Queries left join medical_histories for `history`, which
+// is null until the Intake is done.
+const patientColumns = {
+    patientName: patients.fullName,
+    archivedAt: patients.archivedAt,
+    intakeCompletedAt: patients.intakeCompletedAt,
+    consentGivenOn: patients.consentGivenOn,
+    history: medicalHistories,
+};
+type PatientFacts = {
+    patientName: string;
+    archivedAt: Date | null;
+    intakeCompletedAt: Date | null;
+    consentGivenOn: string | null;
+    history: typeof medicalHistories.$inferSelect | null;
+};
 
 const MINUTE_MS = 60_000;
 
@@ -21,11 +39,11 @@ function wallClock(instant: Date) {
 }
 
 // What the API returns for an Appointment.
-function present(a: AppointmentRow, patientName: string, hasTreatmentNote: boolean, patientArchived = false) {
+function present(a: AppointmentRow, patient: PatientFacts, hasTreatmentNote: boolean) {
     return {
         id: a.id,
         patientId: a.patientId,
-        patientName,
+        patientName: patient.patientName,
         startAt: a.startAt.toISOString(),
         ...wallClock(a.startAt),
         durationMinutes: a.durationMinutes,
@@ -35,7 +53,14 @@ function present(a: AppointmentRow, patientName: string, hasTreatmentNote: boole
         // A Completed Appointment with a Treatment Note stays Completed.
         statusLocked: a.status === 'completed' && hasTreatmentNote,
         // An Archived Patient's Appointments stay on the Schedule but cannot be changed.
-        patientArchived,
+        patientArchived: patient.archivedAt !== null,
+        // The Patient Record's alerts, in its order. `pendingIntake` tells "nothing known yet" apart from
+        // "nothing to alert on", since both have no alerts.
+        medical: {
+            alerts: patient.history ? medicalAlerts(patient.history) : [],
+            pendingIntake: patient.intakeCompletedAt === null,
+            consentGivenOn: patient.consentGivenOn,
+        },
     };
 }
 
@@ -80,15 +105,20 @@ async function notedIds(db: Db, ids: string[]) {
 }
 
 async function findPatient(db: Db, id: string) {
-    const [patient] = await db.select().from(patients).where(eq(patients.id, id));
+    const [patient] = await db
+        .select({ id: patients.id, ...patientColumns })
+        .from(patients)
+        .leftJoin(medicalHistories, eq(medicalHistories.patientId, patients.id))
+        .where(eq(patients.id, id));
     return patient;
 }
 
 async function findAppointment(db: Db, id: string) {
     const [row] = await db
-        .select({ a: appointments, patientName: patients.fullName, archivedAt: patients.archivedAt })
+        .select({ a: appointments, ...patientColumns })
         .from(appointments)
         .innerJoin(patients, eq(patients.id, appointments.patientId))
+        .leftJoin(medicalHistories, eq(medicalHistories.patientId, patients.id))
         .where(eq(appointments.id, id));
     return row;
 }
@@ -108,13 +138,14 @@ export const appointmentsRoutes = new Hono<AppEnv>()
         const dayAfterTo = new Date(clinicInstant(to, '00:00').getTime() + 24 * 60 * MINUTE_MS);
         const db = getDb(c.env);
         const rows = await db
-            .select({ a: appointments, patientName: patients.fullName, archivedAt: patients.archivedAt })
+            .select({ a: appointments, ...patientColumns })
             .from(appointments)
             .innerJoin(patients, eq(patients.id, appointments.patientId))
+            .leftJoin(medicalHistories, eq(medicalHistories.patientId, patients.id))
             .where(and(gt(appointments.startAt, new Date(clinicInstant(from, '00:00').getTime() - 1)), lt(appointments.startAt, dayAfterTo)))
             .orderBy(asc(appointments.startAt));
         const noted = await notedIds(db, rows.map((r) => r.a.id));
-        return c.json(rows.map((r) => present(r.a, r.patientName, noted.has(r.a.id), r.archivedAt !== null)));
+        return c.json(rows.map((r) => present(r.a, r, noted.has(r.a.id))));
     })
     .post(
         '/',
@@ -133,7 +164,7 @@ export const appointmentsRoutes = new Hono<AppEnv>()
                 .insert(appointments)
                 .values({ patientId: patient.id, startAt: startOf(input), durationMinutes: input.durationMinutes, reason: input.reason, ...auditOnCreate(c) })
                 .returning();
-            return c.json({ appointment: present(row, patient.fullName, false), warnings: await warningsFor(db, row) }, 201);
+            return c.json({ appointment: present(row, patient, false), warnings: await warningsFor(db, row) }, 201);
         },
     )
     // A Walk-in is an Appointment for right now (rounded down to 5 minutes) at the default duration.
@@ -155,7 +186,7 @@ export const appointmentsRoutes = new Hono<AppEnv>()
                 .insert(appointments)
                 .values({ patientId: patient.id, startAt: walkInStart(c.var.clock.now()), walkIn: true, reason, ...auditOnCreate(c) })
                 .returning();
-            return c.json({ appointment: present(row, patient.fullName, false), warnings: await warningsFor(db, row) }, 201);
+            return c.json({ appointment: present(row, patient, false), warnings: await warningsFor(db, row) }, 201);
         },
     )
     // What a Walk-in started right now would be, for the form to show first. Reads only. The start comes
@@ -185,7 +216,7 @@ export const appointmentsRoutes = new Hono<AppEnv>()
         const db = getDb(c.env);
         const found = await findAppointment(db, c.req.param('id'));
         if (!found) return c.json(NOT_FOUND, 404);
-        const appointment = present(found.a, found.patientName, await hasNote(db, found.a.id), found.archivedAt !== null);
+        const appointment = present(found.a, found, await hasNote(db, found.a.id));
         return c.json({ appointment, warnings: await warningsFor(db, found.a) });
     })
     // Edit date, time, duration and reason. The Patient cannot change.
@@ -207,7 +238,7 @@ export const appointmentsRoutes = new Hono<AppEnv>()
                 .set({ startAt: startOf(input), durationMinutes: input.durationMinutes, reason: input.reason, ...auditOnUpdate(c) })
                 .where(eq(appointments.id, found.a.id))
                 .returning();
-            return c.json({ appointment: present(row, found.patientName, await hasNote(db, row.id)), warnings: await warningsFor(db, row) });
+            return c.json({ appointment: present(row, found, await hasNote(db, row.id)), warnings: await warningsFor(db, row) });
         },
     )
     .post(
@@ -232,6 +263,6 @@ export const appointmentsRoutes = new Hono<AppEnv>()
                 .set({ status, ...auditOnUpdate(c) })
                 .where(eq(appointments.id, found.a.id))
                 .returning();
-            return c.json({ appointment: present(row, found.patientName, await hasNote(db, row.id)), warnings: await warningsFor(db, row) });
+            return c.json({ appointment: present(row, found, await hasNote(db, row.id)), warnings: await warningsFor(db, row) });
         },
     );

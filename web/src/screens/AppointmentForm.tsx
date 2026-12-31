@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
-import { Ban, CalendarCheck, CheckCircle2, FileText, Footprints, Loader2, RotateCcw, UserX, X } from 'lucide-react';
+import { Ban, CalendarCheck, CheckCircle2, FileText, Loader2, RotateCcw, UserX, X } from 'lucide-react';
 import { AppointmentWarnings, type Warnings } from '@/components/AppointmentWarnings';
+import { WalkInStart } from '@/components/WalkInStart';
 import { ArchivedNotice } from '@/components/ArchivedNotice';
 import { Field } from '@/components/Field';
 import { PatientPicker, type PickedPatient } from '@/components/PatientPicker';
@@ -119,7 +120,7 @@ function CreateAppointment() {
             if (!patientId) return { ok: false, errors: { patientId: 'Choose a patient.' } };
 
             const res = walkIn
-                ? await api.api.appointments['walk-in'].$post({ json: { patientId } })
+                ? await api.api.appointments['walk-in'].$post({ json: { patientId, reason } })
                 : await api.api.appointments.$post({ json: { patientId, date, time, durationMinutes: duration, reason } });
             await throwIfRefused(res);
             return saveResult<Saved>(res);
@@ -164,6 +165,8 @@ function CreateAppointment() {
         <form onSubmit={onSubmit} noValidate className="mx-auto flex max-w-[480px] flex-col gap-4">
             <Header title={walkIn ? 'Walk-in' : 'Create appointment'} />
 
+            {walkIn && <WalkInStart />}
+
             {adding ? (
                 <div className="flex flex-col gap-4 rounded-lg bg-card p-4 shadow-sm">
                     <h2 className="font-bold">New patient</h2>
@@ -196,10 +199,14 @@ function CreateAppointment() {
             )}
 
             {walkIn ? (
-                <p className="flex gap-2 text-sm text-muted-foreground">
-                    <Footprints className="mt-px size-[18px] shrink-0" aria-hidden />
-                    Creates an appointment for right now, for 30 minutes.
-                </p>
+                <Field
+                    id="reason"
+                    label="Reason (optional)"
+                    placeholder="e.g. Toothache"
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    error={errors.reason}
+                />
             ) : (
                 <>
                     <div className="grid grid-cols-2 gap-3">

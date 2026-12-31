@@ -2,7 +2,7 @@ import { and, asc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { validator } from 'hono/validator';
 import { clinicInstant, type AppEnv } from '../clock';
-import { canChangeStatus, endOf, isWithinWorkingHours, walkInStart } from '../appointments/rules';
+import { canChangeStatus, DEFAULT_DURATION_MINUTES, endOf, isWithinWorkingHours, walkInStart } from '../appointments/rules';
 import { parseCreate, parseEdit, parseStatus, parseWalkIn, parseWarningsQuery, startOf } from '../appointments/validate';
 import { auditOnCreate, auditOnUpdate } from '../db/audit';
 import { getDb } from '../db/client';
@@ -14,17 +14,20 @@ type AppointmentRow = typeof appointments.$inferSelect;
 
 const MINUTE_MS = 60_000;
 
-// What the API returns for an Appointment. `date` and `time` are the clinic wall-clock parts of
-// startAt, so an edit form can be filled without doing time zone maths in the browser.
+// The clinic's date and time of an instant, so the browser does no time zone maths.
+function wallClock(instant: Date) {
+    const wall = new Date(instant.getTime() + 8 * 60 * MINUTE_MS).toISOString();
+    return { date: wall.slice(0, 10), time: wall.slice(11, 16) };
+}
+
+// What the API returns for an Appointment.
 function present(a: AppointmentRow, patientName: string, hasTreatmentNote: boolean, patientArchived = false) {
-    const wall = new Date(a.startAt.getTime() + 8 * 60 * MINUTE_MS).toISOString();
     return {
         id: a.id,
         patientId: a.patientId,
         patientName,
         startAt: a.startAt.toISOString(),
-        date: wall.slice(0, 10),
-        time: wall.slice(11, 16),
+        ...wallClock(a.startAt),
         durationMinutes: a.durationMinutes,
         reason: a.reason,
         status: a.status,
@@ -142,18 +145,26 @@ export const appointmentsRoutes = new Hono<AppEnv>()
             return parsed.ok ? parsed.value : c.json({ errors: parsed.errors }, 400);
         }),
         async (c) => {
+            const { patientId, reason } = c.req.valid('json');
             const db = getDb(c.env);
-            const patient = await findPatient(db, c.req.valid('json').patientId);
+            const patient = await findPatient(db, patientId);
             if (!patient) return c.json({ errors: { patientId: 'Choose a patient.' } }, 400);
             if (patient.archivedAt) return c.json(ARCHIVED, 409);
 
             const [row] = await db
                 .insert(appointments)
-                .values({ patientId: patient.id, startAt: walkInStart(c.var.clock.now()), walkIn: true, ...auditOnCreate(c) })
+                .values({ patientId: patient.id, startAt: walkInStart(c.var.clock.now()), walkIn: true, reason, ...auditOnCreate(c) })
                 .returning();
             return c.json({ appointment: present(row, patient.fullName, false), warnings: await warningsFor(db, row) }, 201);
         },
     )
+    // What a Walk-in started right now would be, for the form to show first. Reads only. The start comes
+    // from the server's clock, because that is the clock the Walk-in is created with.
+    .get('/walk-in', async (c) => {
+        const startAt = walkInStart(c.var.clock.now());
+        const slot = { startAt, durationMinutes: DEFAULT_DURATION_MINUTES };
+        return c.json({ ...wallClock(startAt), durationMinutes: slot.durationMinutes, warnings: await warningsFor(getDb(c.env), slot) });
+    })
     // What saving these values would warn about, for the form to show first. Reads only.
     // Declared before '/:id' so "warnings" is not read as an id.
     .get(

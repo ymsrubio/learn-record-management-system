@@ -334,6 +334,45 @@ describe('Walk-in', () => {
         const session = await signInAsDentist(app);
         expect((await call(session, '/api/appointments/walk-in', { body: {} })).res.status).toBe(400);
     });
+
+    it('keeps the reason, and shows it like any other', async () => {
+        const session = await signInAsDentist(app);
+        const patientId = await addPatient(session);
+        const started = await call(session, '/api/appointments/walk-in', { body: { patientId, reason: '  Toothache ' } });
+        expect(started.body.appointment.reason).toBe('Toothache');
+
+        const { id, date } = started.body.appointment;
+        expect((await call(session, `/api/appointments/${id}`)).body.appointment.reason).toBe('Toothache');
+        expect((await call(session, `/api/appointments?from=${date}&to=${date}`)).body[0].reason).toBe('Toothache');
+        expect((await call(session, `/api/patients/${patientId}`)).body.timeline[0].reason).toBe('Toothache');
+    });
+
+    it('rejects a reason that is too long and saves nothing', async () => {
+        const session = await signInAsDentist(app);
+        const patientId = await addPatient(session);
+        const { res, body } = await call(session, '/api/appointments/walk-in', { body: { patientId, reason: 'x'.repeat(501) } });
+        expect(res.status).toBe(400);
+        expect(body.errors).toEqual({ reason: 'Use 500 characters or fewer.' });
+        expect((await call(session, `/api/patients/${patientId}`)).body.timeline).toEqual([]);
+    });
+
+    it('says beforehand when it would start and what it overlaps, and still starts', async () => {
+        const session = await signInAsDentist(app);
+        const juan = await addPatient(session);
+        const maria = await addPatient(session, 'Maria Santos');
+        await book(session, juan, { time: '10:00' });
+        const now = at('2026-11-03T02:07:45Z').headers;
+
+        const before = await call(session, '/api/appointments/walk-in', { method: 'GET', headers: now });
+        expect(before.body).toMatchObject({ date: '2026-11-03', time: '10:05', durationMinutes: 30, warnings: { outsideWorkingHours: false } });
+        expect(before.body.warnings.overlaps.map((o: any) => o.patientName)).toEqual(['Juan Dela Cruz']);
+        expect((await call(session, '/api/appointments?from=2026-11-03&to=2026-11-03')).body).toHaveLength(1);
+
+        const started = await call(session, '/api/appointments/walk-in', { body: { patientId: maria }, headers: now });
+        expect(started.res.status).toBe(201);
+        expect(started.body.appointment.time).toBe('10:05');
+        expect(started.body.warnings).toEqual(before.body.warnings);
+    });
 });
 
 describe('listing Appointments by date', () => {
@@ -373,7 +412,7 @@ describe('the Patient Record timeline', () => {
 
 describe('access', () => {
     it('refuses every Appointment route without a session', async () => {
-        for (const [method, path] of [['GET', '/api/appointments?from=2026-11-03&to=2026-11-03'], ['POST', '/api/appointments'], ['POST', '/api/appointments/walk-in'], ['GET', '/api/appointments/warnings?date=2026-11-03&time=09:00&durationMinutes=30'], ['GET', '/api/appointments/x'], ['PATCH', '/api/appointments/x'], ['POST', '/api/appointments/x/status']]) {
+        for (const [method, path] of [['GET', '/api/appointments?from=2026-11-03&to=2026-11-03'], ['POST', '/api/appointments'], ['POST', '/api/appointments/walk-in'], ['GET', '/api/appointments/walk-in'], ['GET', '/api/appointments/warnings?date=2026-11-03&time=09:00&durationMinutes=30'], ['GET', '/api/appointments/x'], ['PATCH', '/api/appointments/x'], ['POST', '/api/appointments/x/status']]) {
             expect((await request(path, { method })).status, `${method} ${path}`).toBe(401);
         }
     });

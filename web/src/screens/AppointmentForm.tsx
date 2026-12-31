@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Ban, CalendarCheck, CheckCircle2, FileText, Footprints, Loader2, RotateCcw, UserX, X } from 'lucide-react';
 import { AppointmentWarnings, type Warnings } from '@/components/AppointmentWarnings';
 import { ArchivedNotice } from '@/components/ArchivedNotice';
@@ -9,9 +9,11 @@ import { PatientPicker, type PickedPatient } from '@/components/PatientPicker';
 import { PossibleDuplicates } from '@/components/PossibleDuplicates';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
+import { appointmentDate } from '@/lib/appointment-time';
 import { useAppointmentWarnings } from '@/lib/appointment-warnings';
 import { useOpenNote } from '@/lib/open-note';
 import { appointmentQuery, saveResult, type FieldErrors } from '@/lib/queries';
+import { formatMinutes, minutesOf } from '@/lib/schedule';
 
 type Saved = {
     appointment: { id: string; patientId: string; patientName: string; date: string; time: string };
@@ -22,7 +24,7 @@ const DURATIONS = [15, 30, 45, 60, 90, 120];
 const clinicToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date());
 
 // /appointments/new creates one (?patientId=, ?date=, ?time= prefill it; ?walkin=1 is the Walk-in
-// shortcut). /appointments/:id edits one and carries the status actions.
+// shortcut, and the router's state may carry a `reason`). /appointments/:id edits one and carries the status actions.
 // docs/design-brief.md section 7, canvas appointment-phone-create / -edit / -walkin.
 export function AppointmentForm() {
     const { id } = useParams();
@@ -76,7 +78,7 @@ function CreateAppointment() {
     const [date, setDate] = useState(params.get('date') ?? clinicToday());
     const [time, setTime] = useState(params.get('time') ?? '');
     const [duration, setDuration] = useState(30);
-    const [reason, setReason] = useState('');
+    const [reason, setReason] = useState((useLocation().state as { reason?: string } | null)?.reason ?? '');
     const [errors, setErrors] = useState<FieldErrors>({});
     const [saved, setSaved] = useState<Saved | null>(null);
 
@@ -139,7 +141,7 @@ function CreateAppointment() {
                     {walkIn ? 'Walk-in started' : 'Appointment saved'}
                 </h1>
                 <p className="text-muted-foreground">
-                    {saved.appointment.patientName} · {saved.appointment.date} at {saved.appointment.time}
+                    {saved.appointment.patientName} · {appointmentDate(saved.appointment.date)}, {formatMinutes(minutesOf(saved.appointment.time))}
                 </p>
                 <AppointmentWarnings warnings={saved.warnings} />
                 <Button asChild className="h-12">

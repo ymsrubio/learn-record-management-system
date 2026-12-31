@@ -24,7 +24,7 @@ const LINE_PX = 16;
 const SLOT_MINUTES = 30;
 
 // The visible hours are the clinic day (8:00 to 17:00) stretched to fit any Appointment outside it.
-export function visibleRange(appointments: ScheduleAppointment[], periods: Period[]): { from: number; to: number } {
+export function visibleRange(appointments: Pick<ScheduleAppointment, 'time' | 'durationMinutes'>[], periods: Period[]): { from: number; to: number } {
     const starts = [...periods.map((p) => p.open), ...appointments.map((a) => minutesOf(a.time))];
     const ends = [...periods.map((p) => p.close), ...appointments.map((a) => minutesOf(a.time) + a.durationMinutes)];
     return { from: Math.floor(Math.min(...starts) / 60) * 60, to: Math.ceil(Math.max(...ends) / 60) * 60 };

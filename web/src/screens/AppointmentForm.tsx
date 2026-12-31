@@ -5,6 +5,7 @@ import { Ban, CalendarCheck, CheckCircle2, FileText, Loader2, RotateCcw, UserX, 
 import { AppointmentWarnings, type Warnings } from '@/components/AppointmentWarnings';
 import { WalkInStart } from '@/components/WalkInStart';
 import { ArchivedNotice } from '@/components/ArchivedNotice';
+import { DayPreview } from '@/components/DayPreview';
 import { Field } from '@/components/Field';
 import { MedicalAlerts } from '@/components/MedicalAlerts';
 import { PatientPicker, type PickedPatient } from '@/components/PatientPicker';
@@ -16,6 +17,9 @@ import { useAppointmentWarnings } from '@/lib/appointment-warnings';
 import { useOpenNote } from '@/lib/open-note';
 import { appointmentQuery, saveResult, type FieldErrors } from '@/lib/queries';
 import { formatMinutes, minutesOf } from '@/lib/schedule';
+import { useDebounced } from '@/lib/useDebounced';
+import { useIsWide } from '@/lib/useIsWide';
+import { cn } from '@/lib/utils';
 
 type Saved = {
     appointment: { id: string; patientId: string; patientName: string; date: string; time: string };
@@ -101,6 +105,10 @@ function CreateAppointment() {
     });
     const picked = patient ?? (presetId && preset.data ? { id: preset.data.id, fullName: preset.data.fullName } : null);
 
+    // A phone has no room for the day beside the form, so it does not ask for it either.
+    const previewDate = useDebounced(date);
+    const showPreview = useIsWide() && !walkIn && previewDate !== '';
+
     const check = useAppointmentWarnings({ date, time, durationMinutes: duration }, !walkIn && saved === null);
 
     const save = useMutation({
@@ -163,82 +171,87 @@ function CreateAppointment() {
     }
 
     return (
-        <form onSubmit={onSubmit} noValidate className="mx-auto flex max-w-[480px] flex-col gap-4">
-            <Header title={walkIn ? 'Walk-in' : 'Create appointment'} />
+        <div className={cn(!walkIn && 'lg:grid lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:items-start lg:gap-6')}>
+            <form onSubmit={onSubmit} noValidate className={cn('mx-auto flex w-full max-w-[480px] flex-col gap-4', !walkIn && 'lg:max-w-none')}>
+                <Header title={walkIn ? 'Walk-in' : 'Create appointment'} />
 
-            {walkIn && <WalkInStart />}
+                {walkIn && <WalkInStart />}
 
-            {adding ? (
-                <div className="flex flex-col gap-4 rounded-lg bg-card p-4 shadow-sm">
-                    <h2 className="font-bold">New patient</h2>
-                    <Field id="new-name" label="Full name" autoComplete="off" autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} error={errors.fullName} />
-                    <Field id="new-phone" label="Phone" type="tel" inputMode="tel" placeholder="0917 123 4567" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} error={errors.mobilePhone} />
-                    <PossibleDuplicates
-                        name={newName}
-                        phone={newPhone}
-                        action={(p) => (
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                className="h-11 w-full font-bold"
-                                onClick={() => {
-                                    setPatient({ id: p.id, fullName: p.fullName });
-                                    setAdding(false);
-                                    setErrors({});
-                                }}
-                            >
-                                Use this patient
-                            </Button>
-                        )}
+                {adding ? (
+                    <div className="flex flex-col gap-4 rounded-lg bg-card p-4 shadow-sm">
+                        <h2 className="font-bold">New patient</h2>
+                        <Field id="new-name" label="Full name" autoComplete="off" autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} error={errors.fullName} />
+                        <Field id="new-phone" label="Phone" type="tel" inputMode="tel" placeholder="0917 123 4567" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} error={errors.mobilePhone} />
+                        <PossibleDuplicates
+                            name={newName}
+                            phone={newPhone}
+                            action={(p) => (
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    className="h-11 w-full font-bold"
+                                    onClick={() => {
+                                        setPatient({ id: p.id, fullName: p.fullName });
+                                        setAdding(false);
+                                        setErrors({});
+                                    }}
+                                >
+                                    Use this patient
+                                </Button>
+                            )}
+                        />
+                        <Button type="button" variant="secondary" onClick={() => setAdding(false)}>
+                            Pick an existing patient instead
+                        </Button>
+                    </div>
+                ) : (
+                    <PatientPicker value={picked} onChange={setPatient} onAddNew={() => setAdding(true)} error={errors.patientId} />
+                )}
+
+                {walkIn ? (
+                    <Field
+                        id="reason"
+                        label="Reason (optional)"
+                        placeholder="e.g. Toothache"
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        error={errors.reason}
                     />
-                    <Button type="button" variant="secondary" onClick={() => setAdding(false)}>
-                        Pick an existing patient instead
-                    </Button>
-                </div>
-            ) : (
-                <PatientPicker value={picked} onChange={setPatient} onAddNew={() => setAdding(true)} error={errors.patientId} />
-            )}
+                ) : (
+                    <>
+                        <div className="grid grid-cols-2 gap-3">
+                            <Field id="date" label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} error={errors.date} />
+                            <Field id="time" label="Start time" type="time" value={time} onChange={(e) => setTime(e.target.value)} error={errors.time} />
+                        </div>
+                        <div className="flex flex-col gap-2">
+                            <label htmlFor="duration" className="text-sm font-semibold leading-5">
+                                Duration
+                            </label>
+                            <select
+                                id="duration"
+                                value={duration}
+                                onChange={(e) => setDuration(Number(e.target.value))}
+                                className="h-12 w-full rounded-md border border-input bg-card px-3 text-base"
+                            >
+                                {DURATIONS.map((m) => (
+                                    <option key={m} value={m}>
+                                        {m} minutes
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <AppointmentWarnings {...check} unsaved />
+                        <Field id="reason" label="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
+                    </>
+                )}
 
-            {walkIn ? (
-                <Field
-                    id="reason"
-                    label="Reason (optional)"
-                    placeholder="e.g. Toothache"
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                    error={errors.reason}
-                />
-            ) : (
-                <>
-                    <div className="grid grid-cols-2 gap-3">
-                        <Field id="date" label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} error={errors.date} />
-                        <Field id="time" label="Start time" type="time" value={time} onChange={(e) => setTime(e.target.value)} error={errors.time} />
-                    </div>
-                    <div className="flex flex-col gap-2">
-                        <label htmlFor="duration" className="text-sm font-semibold leading-5">
-                            Duration
-                        </label>
-                        <select
-                            id="duration"
-                            value={duration}
-                            onChange={(e) => setDuration(Number(e.target.value))}
-                            className="h-12 w-full rounded-md border border-input bg-card px-3 text-base"
-                        >
-                            {DURATIONS.map((m) => (
-                                <option key={m} value={m}>
-                                    {m} minutes
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-                    <AppointmentWarnings {...check} unsaved />
-                    <Field id="reason" label="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
-                </>
+                {save.isError && <SaveFailed error={save.error} patientId={picked?.id} />}
+                <SaveBar pending={save.isPending} label={walkIn ? 'Start walk-in now' : 'Save appointment'} pendingLabel="Saving…" />
+            </form>
+            {showPreview && (
+                <DayPreview date={previewDate} time={time} durationMinutes={duration} patientName={(adding ? newName.trim() : picked?.fullName) || null} />
             )}
-
-            {save.isError && <SaveFailed error={save.error} patientId={picked?.id} />}
-            <SaveBar pending={save.isPending} label={walkIn ? 'Start walk-in now' : 'Save appointment'} pendingLabel="Saving…" />
-        </form>
+        </div>
     );
 }
 

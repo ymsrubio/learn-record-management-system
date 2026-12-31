@@ -7,9 +7,11 @@ import { Field } from '@/components/Field';
 import { IntakeHistory } from '@/components/IntakeHistory';
 import { LockBadge } from '@/components/LockBadge';
 import { MedicalAlerts } from '@/components/MedicalAlerts';
+import { TimelineServices } from '@/components/Services';
 import { api } from '@/lib/api';
 import { clinicDateOf, clinicParts, formatDate, telHref } from '@/lib/format';
 import type { PresentedNote } from '../../../worker/notes/load';
+import type { AppointmentServices } from '../../../worker/services/load';
 import { patientRecordQuery, saveResult, type FieldErrors } from '@/lib/queries';
 
 const statusLabel = { scheduled: 'Scheduled', completed: 'Completed', cancelled: 'Cancelled', no_show: 'No-show' } as const;
@@ -217,7 +219,7 @@ export function PatientRecord() {
                                             <span className="text-sm text-muted-foreground">{when.time}</span>
                                         </span>
                                     </Link>
-                                    {a.note && <TimelineNote appointmentId={a.id} note={a.note} />}
+                                    {a.note && <TimelineNote appointmentId={a.id} note={a.note} services={a.services} />}
                                     {!a.note && a.status === 'completed' && !archived && (
                                         <Link to={`/appointments/${a.id}/note`} className="flex h-11 items-center border-t px-4 font-bold text-signal">
                                             Write Treatment Note
@@ -256,7 +258,7 @@ export function PatientRecord() {
     );
 }
 
-function TimelineNote({ appointmentId, note }: { appointmentId: string; note: PresentedNote }) {
+function TimelineNote({ appointmentId, note, services }: { appointmentId: string; note: PresentedNote; services: AppointmentServices }) {
     return (
         <div className="flex flex-col gap-2 border-t px-4 py-3">
             <Link to={`/appointments/${appointmentId}/note`} className="flex flex-col gap-1">
@@ -268,6 +270,11 @@ function TimelineNote({ appointmentId, note }: { appointmentId: string; note: Pr
                 <span className="line-clamp-3 whitespace-pre-wrap"><b>Treatment done:</b> {note.treatmentDone}</span>
                 {note.nextSteps && <span className="line-clamp-3 whitespace-pre-wrap"><b>Next steps:</b> {note.nextSteps}</span>}
             </Link>
+            {services.lines.length > 0 && (
+                <Link to={`/appointments/${appointmentId}/note`} aria-label="Open the Services">
+                    <TimelineServices services={services} />
+                </Link>
+            )}
             {note.amendments.map((am) => (
                 <div key={am.id} className="rounded-md bg-muted p-3 ring-1 ring-border">
                     <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Amendment</p>

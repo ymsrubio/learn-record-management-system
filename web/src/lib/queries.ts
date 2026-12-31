@@ -60,6 +60,9 @@ export const patientRecordQuery = (id: string) =>
 export type FieldErrors = Record<string, string>;
 export type SaveResult<T> = { ok: true; data: T } | { ok: false; errors: FieldErrors };
 
+// A 409 from the server: its message is written for the Dentist and is shown as is.
+export class Refused extends Error {}
+
 export async function saveResult<T>(res: { ok: boolean; status: number; json(): Promise<unknown> }): Promise<SaveResult<T>> {
     if (res.ok) return { ok: true, data: (await res.json()) as T };
     if (res.status === 400) return { ok: false, errors: ((await res.json()) as { errors: FieldErrors }).errors };

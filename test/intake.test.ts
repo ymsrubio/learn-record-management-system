@@ -1,3 +1,4 @@
+import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import app from '../worker/index';
 import { CONDITIONS, SYMPTOMS } from '../worker/intake/lists';
@@ -257,6 +258,29 @@ describe('consent and validation at the API', () => {
             'dental.brushFrequency': 'Choose how often you brush.',
             'dental.flossFrequency': 'Choose how often you floss.',
         });
+    });
+
+    it('takes a year or an exact date for last dental care, and saves it as given', async () => {
+        const session = await signInAsDentist(app);
+        const id = await quickAdd(session);
+        const withCare = (lastDentalCare: string) => ({ ...intake(), dental: { ...intake().dental, lastDentalCare } });
+        for (const value of ['2024', '2026', '2024-03-10', '2026-11-06']) {
+            expect((await submit(session, id, withCare(value))).res.status).toBe(200);
+            const row = await env.DB.prepare('SELECT last_dental_care FROM dental_histories WHERE patient_id = ?').bind(id).first();
+            expect(row).toEqual({ last_dental_care: value });
+        }
+        for (const value of ['2027', '1899', '202', '2024-03', '2024-02-30', '2026-11-07', 'last year']) {
+            const { res, body } = await submit(session, id, withCare(value));
+            expect(res.status).toBe(400);
+            expect(body.errors).toEqual({ 'dental.lastDentalCare': 'Enter a year like 2024, or a date that is not in the future.' });
+        }
+    });
+
+    it('does not take a bare year as a birthdate', async () => {
+        const session = await signInAsDentist(app);
+        const id = await quickAdd(session);
+        const { body } = await submit(session, id, intake({ personal: { birthdate: '1990' } }));
+        expect(Object.keys(body.errors)).toEqual(['personal.birthdate']);
     });
 
     it('requires a signed-in User', async () => {

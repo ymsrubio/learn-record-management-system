@@ -191,6 +191,30 @@ export function ConditionsStep({ form, errors, set }: StepProps) {
     );
 }
 
+// A year is enough (canvas intake-phone-dental), and is saved as only a year.
+function LastDentalCare(props: StepProps) {
+    const value = props.form.dental.lastDentalCare;
+    const [exact, setExact] = useState(value.includes('-'));
+    return (
+        <div className="flex flex-col items-start gap-1 [&>:first-child]:w-full">
+            {exact
+                ? text(props, 'dental', 'lastDentalCare', 'Date of last dental care (optional)', { type: 'date' })
+                : text(props, 'dental', 'lastDentalCare', 'Year of last dental care (optional)', { inputMode: 'numeric', maxLength: 4 })}
+            <button
+                type="button"
+                onClick={() => {
+                    // A date still gives its year, but a year cannot give a date.
+                    props.set('dental', 'lastDentalCare', exact ? value.slice(0, 4) : '');
+                    setExact(!exact);
+                }}
+                className="h-11 text-sm font-bold text-signal"
+            >
+                {exact ? 'Enter only the year' : 'Enter the exact date'}
+            </button>
+        </div>
+    );
+}
+
 export function DentalStep(props: StepProps) {
     const { form, errors, set } = props;
     return (
@@ -199,7 +223,7 @@ export function DentalStep(props: StepProps) {
             {text(props, 'dental', 'formerDentistName', 'Former dentist (optional)')}
             {text(props, 'dental', 'formerDentistContact', "Former dentist's contact number (optional)", { type: 'tel', inputMode: 'tel' })}
             {text(props, 'dental', 'formerDentistAddress', "Former dentist's address (optional)")}
-            {text(props, 'dental', 'lastDentalCare', 'Date of last dental care (optional)', { type: 'date' })}
+            <LastDentalCare {...props} />
             <Checklist id="dental.symptoms" legend="Tick any you have or had" items={SYMPTOMS} selected={form.dental.symptoms} onChange={(k) => set('dental', 'symptoms', k)} error={errors['dental.symptoms']} />
             <Choices
                 id="dental.brushFrequency"

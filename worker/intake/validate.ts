@@ -40,7 +40,7 @@ export type IntakeInput = {
         formerDentistName: string | null;
         formerDentistContact: string | null;
         formerDentistAddress: string | null;
-        lastDentalCare: string | null;
+        lastDentalCare: string | null; // 'YYYY-MM-DD', or 'YYYY' when only the year is known
         symptoms: string[];
         brushFrequency: string;
         flossFrequency: string;
@@ -107,6 +107,14 @@ class Reader {
             return value || null;
         }
         if (!isCalendarDate(value) || value > today) this.errors[this.key(name)] = 'Enter a date that is not in the future.';
+        return value;
+    }
+
+    yearOrDate(name: string, today: string) {
+        const value = text(this.src[name]);
+        if (!value) return null;
+        const valid = /^\d{4}$/.test(value) ? value >= '1900' && value <= today.slice(0, 4) : isCalendarDate(value) && value <= today;
+        if (!valid) this.errors[this.key(name)] = 'Enter a year like 2024, or a date that is not in the future.';
         return value;
     }
 
@@ -209,7 +217,7 @@ export function parseIntake(body: unknown, today: string): Result<IntakeInput> {
         formerDentistName: d.optional('formerDentistName', 200),
         formerDentistContact: d.optional('formerDentistContact', 100),
         formerDentistAddress: d.optional('formerDentistAddress', 500),
-        lastDentalCare: d.date('lastDentalCare', '', today, false),
+        lastDentalCare: d.yearOrDate('lastDentalCare', today),
         symptoms: d.keys('symptoms', SYMPTOMS),
         brushFrequency: d.required('brushFrequency', 'Choose how often you brush.', 100),
         flossFrequency: d.required('flossFrequency', 'Choose how often you floss.', 100),

@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { CalendarPlus, ChevronLeft, ClipboardCheck, Footprints, Hourglass, Archive, Loader2, MoreVertical, Pencil, Phone, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/Field';
+import { IntakeHistory } from '@/components/IntakeHistory';
 import { LockBadge } from '@/components/LockBadge';
 import { MedicalAlerts } from '@/components/MedicalAlerts';
 import { api } from '@/lib/api';
@@ -42,7 +43,7 @@ export function PatientRecord() {
         );
     }
 
-    const { patient, alerts, timeline, details, guardian, consentGivenOn } = data;
+    const { patient, alerts, timeline, details, guardian, consentGivenOn, medicalHistory, dentalHistory } = data;
     const first = patient.fullName.split(/\s+/)[0];
     const archived = patient.flags.archived;
 
@@ -132,23 +133,36 @@ export function PatientRecord() {
                                 <Detail label="Previous surname" value={details.previousSurname} />
                                 <Detail label="Sex" value={details.sex && (details.sex === 'female' ? 'Female' : 'Male')} />
                                 <Detail label="Occupation" value={details.occupation} />
-                                <Detail label="Landline" value={details.landline} />
+                                <Detail label="Landline" value={details.landline && <PhoneLink phone={details.landline} />} />
                                 <Detail label="Email" value={details.email} />
                                 <Detail label="Address" value={details.address} />
                                 <Detail
                                     label="Emergency contact"
-                                    value={details.emergencyContactName && `${details.emergencyContactName} · ${details.emergencyContactPhone}`}
+                                    value={
+                                        details.emergencyContactName && (
+                                            <>
+                                                {details.emergencyContactName}
+                                                {details.emergencyContactPhone && <PhoneLink phone={details.emergencyContactPhone} />}
+                                            </>
+                                        )
+                                    }
                                 />
                                 <Detail label="Brief patient history" value={details.patientHistory} />
                                 {guardian && (
                                     <Detail
                                         label="Guardian"
-                                        value={`${guardian.name} (${guardian.relationship}) · ${guardian.phone}`}
+                                        value={
+                                            <>
+                                                {guardian.name} ({guardian.relationship})
+                                                <PhoneLink phone={guardian.phone} />
+                                            </>
+                                        }
                                     />
                                 )}
                                 <Detail label="Consent given" value={consentGivenOn && formatDate(consentGivenOn)} last />
                             </dl>
                         )}
+                        <IntakeHistory key={patient.id} dental={dentalHistory} medical={medicalHistory} />
                     </section>
                 </div>
 
@@ -267,7 +281,16 @@ function TimelineNote({ appointmentId, note }: { appointmentId: string; note: Pr
     );
 }
 
-function Detail({ label, value, last }: { label: string; value?: string | null; last?: boolean }) {
+// On its own line, so the tap target is a full 44px high and does not crowd the name above it.
+function PhoneLink({ phone }: { phone: string }) {
+    return (
+        <a href={telHref(phone)} className="flex min-h-11 w-fit items-center font-bold text-signal">
+            {phone}
+        </a>
+    );
+}
+
+function Detail({ label, value, last }: { label: string; value?: ReactNode; last?: boolean }) {
     return (
         <div className={`flex flex-col px-4 py-2 ${last ? 'pb-3' : 'border-b'}`}>
             <dt className="text-[11px] font-semibold uppercase leading-4 tracking-[0.06em] text-muted-foreground">{label}</dt>

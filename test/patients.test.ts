@@ -113,6 +113,8 @@ describe('Patient Record', () => {
                 flags: { pendingIntake: true, archived: false },
             },
             alerts: [],
+            medicalHistory: null,
+            dentalHistory: null,
             details: {
                 previousSurname: null,
                 sex: null,

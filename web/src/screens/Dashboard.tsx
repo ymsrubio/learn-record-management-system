@@ -7,6 +7,7 @@ import { NextPatientCard } from '@/components/NextPatientCard';
 import { StatusActions } from '@/components/StatusActions';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
+import { telHref } from '@/lib/format';
 import { dashboardQuery } from '@/lib/queries';
 import { dayName, dayNumber, formatMinutes, minutesOf } from '@/lib/schedule';
 import { cn } from '@/lib/utils';
@@ -117,13 +118,17 @@ function Sections({ data }: { data: Summary }) {
                     <ul className="flex flex-col gap-2">
                         {data.pendingIntake.map((p) => (
                             <li key={p.id} className="flex items-center justify-between gap-3 rounded-lg bg-card p-4 shadow-sm">
-                                <Link to={`/patients/${p.id}`} className="min-w-0">
-                                    <span className="flex items-center gap-2 font-bold">
+                                <div className="min-w-0">
+                                    <Link to={`/patients/${p.id}`} className="flex min-h-11 items-center gap-2 font-bold">
                                         <span className="truncate">{p.fullName}</span>
                                         <Hourglass className="size-4 shrink-0 text-warning" aria-hidden />
-                                    </span>
-                                    {p.mobilePhone && <span className="block text-sm text-muted-foreground">{p.mobilePhone}</span>}
-                                </Link>
+                                    </Link>
+                                    {p.mobilePhone && (
+                                        <a href={telHref(p.mobilePhone)} className="flex min-h-11 w-fit items-center text-sm font-bold text-signal">
+                                            {p.mobilePhone}
+                                        </a>
+                                    )}
+                                </div>
                                 <Button asChild variant="secondary" className="h-11 shrink-0">
                                     <Link to={`/patients/${p.id}/intake`}>Start Intake</Link>
                                 </Button>

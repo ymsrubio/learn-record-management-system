@@ -8,6 +8,7 @@ import { appointments, patients, patientViews } from '../db/schema';
 import { intakeSummary } from '../intake/record';
 import { loadNotes } from '../notes/load';
 import { normalizeName, normalizePhone } from '../patients/normalize';
+import { loadServices, NO_SERVICES } from '../services/load';
 import { PATIENT_ARCHIVED } from '../patients/archived';
 import { appointmentStart, parseDetails, parseQuickAdd } from '../patients/validate';
 
@@ -82,6 +83,7 @@ export const patientsRoutes = new Hono<AppEnv>()
             .orderBy(desc(appointments.startAt));
 
         const notes = await loadNotes(db, rows.map((a) => a.id), c.var.clock.today());
+        const services = await loadServices(db, eq(appointments.patientId, patient.id));
 
         return c.json({
             patient: present(patient, c.var.clock.today()),
@@ -93,6 +95,7 @@ export const patientsRoutes = new Hono<AppEnv>()
                 reason: a.reason,
                 status: a.status,
                 note: notes.get(a.id) ?? null,
+                services: services.get(a.id) ?? NO_SERVICES,
             })),
         });
     })

@@ -1,6 +1,8 @@
 import type { FieldErrors, Result } from '../patients/validate';
+import { parseServices, type ServiceInput } from '../services/validate';
 
 export type NoteInput = { findings: string; treatmentDone: string; nextSteps: string | null };
+export type NewNoteInput = { note: NoteInput; services: ServiceInput[] };
 export type AmendmentInput = { text: string };
 
 const MAX_NOTE = 5000;
@@ -23,6 +25,14 @@ export function parseNote(body: unknown): Result<NoteInput> {
     return Object.keys(errors).length > 0
         ? { ok: false, errors }
         : { ok: true, value: { findings, treatmentDone, nextSteps: nextSteps || null } };
+}
+
+// A new note carries its Services, so one save records both. No Services means no charge.
+export function parseNewNote(body: unknown): Result<NewNoteInput> {
+    const note = parseNote(body);
+    const services = parseServices(isObject(body) ? body.services : undefined);
+    if (note.ok && services.ok) return { ok: true, value: { note: note.value, services: services.value } };
+    return { ok: false, errors: { ...(note.ok ? {} : note.errors), ...(services.ok ? {} : services.errors) } };
 }
 
 export function parseAmendment(body: unknown): Result<AmendmentInput> {

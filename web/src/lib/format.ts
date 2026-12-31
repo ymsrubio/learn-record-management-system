@@ -1,8 +1,9 @@
 const TIMEZONE = 'Asia/Manila';
 
 // '2026-09-28' -> '28 Sep 2026'. The date is parsed as UTC and shown as UTC, so the device's own
-// time zone cannot shift it by a day.
+// time zone cannot shift it by a day. A bare year, which last dental care allows, stays a year: '2024' -> '2024'.
 export function formatDate(isoDate: string): string {
+    if (/^\d{4}$/.test(isoDate)) return isoDate;
     return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
         new Date(`${isoDate}T00:00:00Z`),
     );

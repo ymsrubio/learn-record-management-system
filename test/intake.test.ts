@@ -1,6 +1,8 @@
+import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import app from '../worker/index';
 import { CONDITIONS, SYMPTOMS } from '../worker/intake/lists';
+import { CONDITION_GROUPS } from '../web/src/screens/intake/answers';
 import { request } from './helpers/request';
 import { signInAsDentist } from './helpers/dentist';
 
@@ -139,6 +141,16 @@ describe('Guardian', () => {
         expect(b.guardian.phone).toBe('0917 555 0199');
     });
 
+    it('keeps a relationship that is not one of the choices, and gives it back for a sibling', async () => {
+        const session = await signInAsDentist(app);
+        const id = await quickAdd(session, 'Ana Santos');
+        const { res } = await submit(session, id, intake({ personal: child, guardian: { ...guardian, relationship: 'Tita' } }));
+        expect(res.status).toBe(200);
+        expect((await record(session, id)).guardian.relationship).toBe('Tita');
+        const found = (await (await request('/api/guardians?phone=09175550100', send(session, 'GET'))).json()) as any;
+        expect(found.guardians[0].relationship).toBe('Tita');
+    });
+
     it('rejects a Guardian id that does not exist', async () => {
         const session = await signInAsDentist(app);
         const id = await quickAdd(session);
@@ -184,6 +196,11 @@ describe('Medical History rules', () => {
         expect(CONDITIONS).toHaveLength(46);
         expect(SYMPTOMS).toHaveLength(12);
     });
+
+    it('shows every condition in exactly one group', () => {
+        const grouped = CONDITION_GROUPS.flatMap((g) => g.items.map((i) => i.key));
+        expect(grouped.sort()).toEqual(CONDITIONS.map((c) => c.key).sort());
+    });
 });
 
 describe('consent and validation at the API', () => {
@@ -227,6 +244,43 @@ describe('consent and validation at the API', () => {
         const id = await quickAdd(session);
         const { body } = await submit(session, id, intake({ personal: { birthdate: '2027-01-01', mobilePhone: 'call me', email: 'nope' } }));
         expect(Object.keys(body.errors).sort()).toEqual(['personal.birthdate', 'personal.email', 'personal.mobilePhone']);
+    });
+
+    it('asks for a choice when brushing, flossing or the Guardian relationship is empty', async () => {
+        const session = await signInAsDentist(app);
+        const id = await quickAdd(session);
+        const body = {
+            ...intake({ personal: { birthdate: '2015-08-01' }, guardian: { name: 'Rosa Santos', relationship: '', phone: '09175550100' } }),
+            dental: { visitReason: 'Toothache', brushFrequency: '', flossFrequency: ' ' },
+        };
+        expect((await submit(session, id, body)).body.errors).toEqual({
+            'guardian.relationship': 'Say how the Guardian is related.',
+            'dental.brushFrequency': 'Choose how often you brush.',
+            'dental.flossFrequency': 'Choose how often you floss.',
+        });
+    });
+
+    it('takes a year or an exact date for last dental care, and saves it as given', async () => {
+        const session = await signInAsDentist(app);
+        const id = await quickAdd(session);
+        const withCare = (lastDentalCare: string) => ({ ...intake(), dental: { ...intake().dental, lastDentalCare } });
+        for (const value of ['2024', '2026', '2024-03-10', '2026-11-06']) {
+            expect((await submit(session, id, withCare(value))).res.status).toBe(200);
+            const row = await env.DB.prepare('SELECT last_dental_care FROM dental_histories WHERE patient_id = ?').bind(id).first();
+            expect(row).toEqual({ last_dental_care: value });
+        }
+        for (const value of ['2027', '1899', '202', '2024-03', '2024-02-30', '2026-11-07', 'last year']) {
+            const { res, body } = await submit(session, id, withCare(value));
+            expect(res.status).toBe(400);
+            expect(body.errors).toEqual({ 'dental.lastDentalCare': 'Enter a year like 2024, or a date that is not in the future.' });
+        }
+    });
+
+    it('does not take a bare year as a birthdate', async () => {
+        const session = await signInAsDentist(app);
+        const id = await quickAdd(session);
+        const { body } = await submit(session, id, intake({ personal: { birthdate: '1990' } }));
+        expect(Object.keys(body.errors)).toEqual(['personal.birthdate']);
     });
 
     it('requires a signed-in User', async () => {

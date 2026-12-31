@@ -57,11 +57,17 @@ function SaveBar({ pending, disabled = pending, label, pendingLabel }: { pending
     );
 }
 
-function SaveFailed() {
+// The server refuses to book only an Archived Patient, so a refusal links to where Restore is.
+function SaveFailed({ error, patientId }: { error: Error; patientId?: string }) {
     return (
-        <p role="alert" className="rounded-md bg-[var(--danger-soft)] p-3 text-destructive">
-            Couldn't save. Check your connection and try again.
-        </p>
+        <div role="alert" className="rounded-md bg-[var(--danger-soft)] p-3 text-destructive">
+            <p>{failureText(error, true)}</p>
+            {error instanceof Explained && patientId && (
+                <Link to={`/patients/${patientId}`} className="flex h-11 w-fit items-center font-bold text-signal">
+                    Open the Patient Record
+                </Link>
+            )}
+        </div>
     );
 }
 
@@ -115,7 +121,7 @@ function CreateAppointment() {
             const res = walkIn
                 ? await api.api.appointments['walk-in'].$post({ json: { patientId } })
                 : await api.api.appointments.$post({ json: { patientId, date, time, durationMinutes: duration, reason } });
-            if (res.status === 409) throw new Error('archived');
+            await throwIfRefused(res);
             return saveResult<Saved>(res);
         },
         onSuccess: async (result) => {
@@ -166,24 +172,20 @@ function CreateAppointment() {
                     <PossibleDuplicates
                         name={newName}
                         phone={newPhone}
-                        action={(p) =>
-                            p.flags.archived ? (
-                                <p className="text-sm text-muted-foreground">Open their record to restore them before booking.</p>
-                            ) : (
-                                <Button
-                                    type="button"
-                                    variant="secondary"
-                                    className="h-11 w-full font-bold"
-                                    onClick={() => {
-                                        setPatient({ id: p.id, fullName: p.fullName });
-                                        setAdding(false);
-                                        setErrors({});
-                                    }}
-                                >
-                                    Use this patient
-                                </Button>
-                            )
-                        }
+                        action={(p) => (
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                className="h-11 w-full font-bold"
+                                onClick={() => {
+                                    setPatient({ id: p.id, fullName: p.fullName });
+                                    setAdding(false);
+                                    setErrors({});
+                                }}
+                            >
+                                Use this patient
+                            </Button>
+                        )}
                     />
                     <Button type="button" variant="secondary" onClick={() => setAdding(false)}>
                         Pick an existing patient instead
@@ -226,7 +228,7 @@ function CreateAppointment() {
                 </>
             )}
 
-            {save.isError && <SaveFailed />}
+            {save.isError && <SaveFailed error={save.error} patientId={picked?.id} />}
             <SaveBar pending={save.isPending} label={walkIn ? 'Start walk-in now' : 'Save appointment'} pendingLabel="Saving…" />
         </form>
     );

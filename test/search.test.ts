@@ -214,6 +214,32 @@ describe('patient search', () => {
     });
 });
 
+describe('what the Patients list needs on each result', () => {
+    it('says whose number was typed in full, and says nothing for a partial number', async () => {
+        const s = await signInAsDentist(app);
+        await seed({ name: 'Maria Santos', phone: '0917 555 0142' });
+        await seed({ name: 'Ella Santos', guardianPhone: '+63 917 555 0142' });
+
+        const exact = await search(s, '09175550142');
+        expect(exact.map((r) => [r.fullName, r.exactPhone]).sort()).toEqual([['Ella Santos', 'guardian'], ['Maria Santos', 'own']]);
+        const partial = await search(s, '0917 555');
+        expect(partial.map((r) => r.exactPhone)).toEqual([null, null]);
+        expect((await search(s, 'maria'))[0].exactPhone).toBeNull();
+    });
+
+    it('gives the soonest Scheduled Appointment still to come, apart from the last one', async () => {
+        const s = await signInAsDentist(app);
+        const id = await seed({ name: 'Future Only', appointments: ['2026-12-01T02:00:00Z', '2026-11-20T02:00:00Z', '2026-11-15T02:00:00Z'] });
+        await seed({ name: 'Past Only', appointments: ['2026-10-01T02:00:00Z'] });
+        await env.DB.prepare("UPDATE appointments SET status = 'cancelled' WHERE patient_id = ? AND start_at = ?")
+            .bind(id, Date.parse('2026-11-15T02:00:00Z'))
+            .run();
+
+        expect((await search(s, 'future'))[0]).toMatchObject({ lastAppointmentAt: null, nextAppointmentAt: '2026-11-20T02:00:00.000Z' });
+        expect((await search(s, 'past'))[0]).toMatchObject({ lastAppointmentAt: '2026-10-01T02:00:00.000Z', nextAppointmentAt: null });
+    });
+});
+
 describe('migration 0003 repair', () => {
     it('strips accents that the 0002 backfill left in name_search, in both cases', async () => {
         const s = await signInAsDentist(app);
@@ -252,6 +278,22 @@ describe('recently seen', () => {
 });
 
 describe('duplicate check', () => {
+    it('gives the reason each Patient really matched when only the name or only the phone does', async () => {
+        const s = await signInAsDentist(app);
+        await seed({ name: 'Phone Only', phone: '0917 555 0142' });
+        await seed({ name: 'Luis Reyes', phone: '0918 000 0001' });
+        await seed({ name: 'Luis Cruz', previousSurname: 'Reyes', phone: '0918 000 0002' });
+        await seed({ name: 'Married Phone', previousSurname: 'Santos', phone: '0917 555 0142' });
+
+        const rows = await get(s, '/api/patients/duplicates?name=luis%20reyes&phone=09175550142');
+        expect(Object.fromEntries(rows.map((r) => [r.fullName, r.matchedOn]))).toEqual({
+            'Phone Only': 'phone',
+            'Luis Reyes': 'name',
+            'Luis Cruz': 'previousSurname',
+            'Married Phone': 'phone',
+        });
+    });
+
     it('returns up to 5 matches by the same rules, including by phone alone', async () => {
         const s = await signInAsDentist(app);
         for (let i = 0; i < 7; i++) await seed({ name: `Maria Santos${i}`, phone: `0917 000 000${i}` });

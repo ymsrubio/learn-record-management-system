@@ -62,9 +62,11 @@ type Row = {
     intake_completed_at: number | null;
     archived_at: number | null;
     name_search: string;
+    previous_surname_search: string | null;
     phone_search: string | null;
     guardian_phone_search: string | null;
     last_appointment_at: number | null;
+    next_appointment_at: number | null;
 };
 
 type Db = ReturnType<typeof getDb>;
@@ -79,28 +81,41 @@ function present(row: Row, today: string) {
         birthdate: row.birthdate,
         age: row.birthdate ? ageOn(row.birthdate, today) : null,
         lastAppointmentAt: row.last_appointment_at === null ? null : new Date(row.last_appointment_at).toISOString(),
+        nextAppointmentAt: row.next_appointment_at === null ? null : new Date(row.next_appointment_at).toISOString(),
         flags: { pendingIntake: row.intake_completed_at === null, archived: row.archived_at !== null },
     };
 }
 
-// The columns every list needs, with the Guardian's phone joined in and the latest Appointment
-// that has already started. Future Appointments are not "last".
+// The columns every list needs, with the Guardian's phone joined in, the latest Appointment that
+// has already started, and the soonest one still to come. Future Appointments are not "last".
 const selectPatients = (now: Date) => sql`
     SELECT p.id, p.full_name, p.mobile_phone, p.birthdate, p.intake_completed_at, p.archived_at,
-        p.name_search, p.phone_search, g.phone_search AS guardian_phone_search,
+        p.name_search, p.previous_surname_search, p.phone_search, g.phone_search AS guardian_phone_search,
         (SELECT max(a.start_at) FROM appointments a WHERE a.patient_id = p.id AND a.start_at <= ${now.getTime()})
-            AS last_appointment_at
+            AS last_appointment_at,
+        (SELECT min(a.start_at) FROM appointments a
+            WHERE a.patient_id = p.id AND a.start_at > ${now.getTime()} AND a.status = 'scheduled')
+            AS next_appointment_at
     FROM patients p LEFT JOIN guardians g ON g.id = p.guardian_id`;
 
+const startsAWord = (text: string | null, word: string) => ` ${text ?? ''}`.includes(` ${word}`);
+
 function reasonFor(row: Row, q: SearchQuery): MatchedOn {
-    const guardianOnly =
-        q.phone !== null &&
-        !(row.phone_search ?? '').includes(q.phone) &&
-        (row.guardian_phone_search ?? '').includes(q.phone);
-    if (guardianOnly) return 'guardianPhone';
-    const inName = q.words.every((w) => row.name_search === w || row.name_search.startsWith(w) || row.name_search.includes(` ${w}`));
-    if (q.words.length > 0 && !inName) return 'previousSurname';
-    return q.phone !== null ? 'phone' : 'name';
+    const phoneIn = (stored: string | null) => q.phone !== null && (stored ?? '').includes(q.phone);
+    const ownPhone = phoneIn(row.phone_search);
+    if (!ownPhone && phoneIn(row.guardian_phone_search)) return 'guardianPhone';
+    // The duplicate check accepts a name or a phone, so the typed name may match nothing here.
+    const byName = q.words.every((w) => startsAWord(row.name_search, w));
+    const bySurname = q.words.every((w) => startsAWord(row.name_search, w) || startsAWord(row.previous_surname_search, w));
+    if (bySurname && !byName) return 'previousSurname';
+    return ownPhone ? 'phone' : 'name';
+}
+
+// Whose number was typed in full. Null for a partial number or a name.
+function exactPhoneOf(row: Row, q: SearchQuery): 'own' | 'guardian' | null {
+    if (q.phone === null) return null;
+    if (row.phone_search === q.phone) return 'own';
+    return row.guardian_phone_search === q.phone ? 'guardian' : null;
 }
 
 export async function searchPatients(db: Db, q: SearchQuery, opts: SearchOptions, now: Date, today: string) {
@@ -124,7 +139,7 @@ export async function searchPatients(db: Db, q: SearchQuery, opts: SearchOptions
         ORDER BY ${exact}, coalesce(last_appointment_at, -1) DESC, p.name_search
         LIMIT ${opts.limit}`);
 
-    return rows.map((row) => ({ ...present(row, today), matchedOn: reasonFor(row, q) }));
+    return rows.map((row) => ({ ...present(row, today), matchedOn: reasonFor(row, q), exactPhone: exactPhoneOf(row, q) }));
 }
 
 // The Patients this User opened most recently, newest first. Archived Patients are left out.

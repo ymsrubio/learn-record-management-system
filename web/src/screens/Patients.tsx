@@ -3,12 +3,19 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { PatientRow } from '@/components/PatientRow';
+import { CallButton } from '@/components/CallButton';
+import { ExactMatchCard } from '@/components/ExactMatchCard';
+import { PatientRow, type PatientHit } from '@/components/PatientRow';
+import { PatientTable } from '@/components/PatientTable';
+import { groupByPhoneMatch } from '@/lib/phone-match';
 import { patientSearchQuery, recentPatientsQuery } from '@/lib/queries';
 import { useDebounced } from '@/lib/useDebounced';
 
+const SEARCH_CAP = 25;
+
 // docs/design-brief.md section 3. Before typing: recently seen Patients. While typing: results
-// from GET /api/patients/search, which the server ranks and caps at 25.
+// from GET /api/patients/search, which the server ranks and caps at 25. Cards on a phone or
+// tablet, a table where there is room for one.
 export function Patients() {
     const [text, setText] = useState('');
     const [includeArchived, setIncludeArchived] = useState(false);
@@ -59,9 +66,6 @@ export function Patients() {
             </Button>
 
             <div className="mt-4" aria-live="polite">
-                {!searching && rows && rows.length > 0 && (
-                    <h2 className="mb-2 text-sm font-semibold text-muted-foreground">Recently seen</h2>
-                )}
                 {list.isPending && list.fetchStatus !== 'idle' && <p className="text-muted-foreground">Loading patients…</p>}
                 {list.isError && (
                     <div className="rounded-lg bg-[var(--danger-soft)] p-4 text-destructive">
@@ -78,15 +82,47 @@ export function Patients() {
                     <p className="text-muted-foreground">No patient matches "{typed}".</p>
                 )}
                 {rows && rows.length > 0 && (
-                    <ul className="flex flex-col gap-3">
-                        {rows.map((p) => (
-                            <li key={p.id}>
-                                <PatientRow patient={p} />
-                            </li>
-                        ))}
-                    </ul>
+                    <>
+                        <div className="lg:hidden">
+                            <PatientCards patients={rows} label={searching ? null : 'Recently seen'} />
+                        </div>
+                        <div className="hidden lg:block">
+                            <PatientTable patients={rows} label={searching ? foundLabel(rows.length) : 'Recently seen'} />
+                        </div>
+                    </>
                 )}
             </div>
         </>
+    );
+}
+
+const foundLabel = (count: number) => (count === SEARCH_CAP ? `First ${SEARCH_CAP} matches` : `${count} found`);
+
+function PatientCards({ patients, label }: { patients: PatientHit[]; label: string | null }) {
+    const { highlighted, sameNumber, others } = groupByPhoneMatch(patients);
+    return (
+        <div className="flex flex-col gap-5">
+            {highlighted.map((p) => (
+                <ExactMatchCard key={p.id} patient={p} />
+            ))}
+            <CardList patients={sameNumber} label="Same number" />
+            <CardList patients={others} label={highlighted.length > 0 ? 'Other matches' : label} />
+        </div>
+    );
+}
+
+function CardList({ patients, label }: { patients: PatientHit[]; label: string | null }) {
+    if (patients.length === 0) return null;
+    return (
+        <section>
+            {label && <h2 className="mb-2 text-sm font-semibold text-muted-foreground">{label}</h2>}
+            <ul className="flex flex-col gap-3">
+                {patients.map((p) => (
+                    <li key={p.id}>
+                        <PatientRow patient={p} side={p.mobilePhone && <CallButton patient={p} />} />
+                    </li>
+                ))}
+            </ul>
+        </section>
     );
 }

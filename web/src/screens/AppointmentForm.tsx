@@ -8,6 +8,7 @@ import { PatientPicker, type PickedPatient } from '@/components/PatientPicker';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import { appointmentQuery, saveResult, type FieldErrors } from '@/lib/queries';
+import { patientRecordQuery } from '@/lib/queries';
 
 type Saved = {
     appointment: { id: string; patientId: string; patientName: string; date: string; time: string };
@@ -78,12 +79,9 @@ function CreateAppointment() {
 
     // ?patientId= arrives from the Patient Record's Create appointment action.
     const preset = useQuery({
-        queryKey: ['patients', presetId],
+        ...patientRecordQuery(presetId ?? ''),
         enabled: presetId !== null && patient === null,
-        queryFn: async () => {
-            const res = await api.api.patients[':id'].$get({ param: { id: presetId! } });
-            return res.ok ? (await res.json()).patient : null;
-        },
+        select: (record) => record?.patient ?? null,
     });
     const picked = patient ?? (presetId && preset.data ? { id: preset.data.id, fullName: preset.data.fullName } : null);
 

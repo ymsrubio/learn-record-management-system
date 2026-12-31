@@ -1,10 +1,12 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Field } from '@/components/Field';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { ALLERGIES, CONDITIONS, SYMPTOMS, labelOf } from '../../../../worker/intake/lists';
 import { ageOf, isMinor, type Form } from './form';
-import { Checklist, Choices, TextArea, yesNo } from './controls';
+import { BRUSHING, CONDITION_GROUPS, FLOSSING, RELATIONSHIPS, isOtherRelationship } from './answers';
+import { Checklist, Choices, GroupedChecklist, TextArea, yesNo } from './controls';
 
 export type Errors = Record<string, string>;
 type Section = 'personal' | 'guardian' | 'medical' | 'dental';
@@ -59,7 +61,9 @@ export function PersonalStep(props: StepProps) {
 
 export function GuardianStep(props: StepProps) {
     const { form, errors, set } = props;
-    const phone = form.guardian.phone;
+    const { phone, relationship } = form.guardian;
+    // Kept apart from the text, so the Other box stays open while it is empty or part-way through a word.
+    const [other, setOther] = useState(isOtherRelationship(relationship));
     // A sibling's Intake already saved this Guardian: offer to reuse that one instead of typing again.
     const found = useQuery({
         queryKey: ['guardians', phone],
@@ -83,7 +87,20 @@ export function GuardianStep(props: StepProps) {
                 </p>
             )}
             {text(props, 'guardian', 'name', "Guardian's full name")}
-            {text(props, 'guardian', 'relationship', 'Relationship to the Patient')}
+            <Choices
+                id="guardian.relationship-choice"
+                label="Relationship to the Patient"
+                options={[...RELATIONSHIPS, { value: 'Other', label: 'Other' }]}
+                value={other ? 'Other' : relationship}
+                onChange={(v) => {
+                    if (v === 'Other' && other) return;
+                    setOther(v === 'Other');
+                    set('guardian', 'relationship', v === 'Other' ? '' : v);
+                }}
+                error={other ? undefined : errors['guardian.relationship']}
+                pills
+            />
+            {other && text(props, 'guardian', 'relationship', 'How are they related?')}
             {text(props, 'guardian', 'phone', "Guardian's phone", { type: 'tel', inputMode: 'tel' })}
             {form.guardian.id && <p className="text-sm text-muted-foreground">Using a Guardian already on file. Changes here update every sibling.</p>}
             {matches.map((g) => (
@@ -92,6 +109,7 @@ export function GuardianStep(props: StepProps) {
                     type="button"
                     onClick={() => {
                         for (const k of ['id', 'name', 'relationship', 'phone'] as const) set('guardian', k, g[k]);
+                        setOther(isOtherRelationship(g.relationship));
                     }}
                     className="rounded-lg border border-signal bg-card p-4 text-left"
                 >
@@ -161,13 +179,13 @@ export function MedicalStep(props: StepProps) {
 
 export function ConditionsStep({ form, errors, set }: StepProps) {
     return (
-        <Checklist
+        <GroupedChecklist
             id="medical.conditions"
             legend="Tick any you have or had"
-            items={CONDITIONS}
+            searchLabel="Search conditions"
+            groups={CONDITION_GROUPS}
             selected={form.medical.conditions}
             onChange={(k) => set('medical', 'conditions', k)}
-            searchable
             error={errors['medical.conditions']}
         />
     );
@@ -183,8 +201,24 @@ export function DentalStep(props: StepProps) {
             {text(props, 'dental', 'formerDentistAddress', "Former dentist's address (optional)")}
             {text(props, 'dental', 'lastDentalCare', 'Date of last dental care (optional)', { type: 'date' })}
             <Checklist id="dental.symptoms" legend="Tick any you have or had" items={SYMPTOMS} selected={form.dental.symptoms} onChange={(k) => set('dental', 'symptoms', k)} error={errors['dental.symptoms']} />
-            {text(props, 'dental', 'brushFrequency', 'How often do you brush?')}
-            {text(props, 'dental', 'flossFrequency', 'How often do you floss?')}
+            <Choices
+                id="dental.brushFrequency"
+                label="How often do you brush?"
+                options={BRUSHING}
+                value={form.dental.brushFrequency}
+                onChange={(v) => set('dental', 'brushFrequency', v)}
+                error={errors['dental.brushFrequency']}
+                pills
+            />
+            <Choices
+                id="dental.flossFrequency"
+                label="How often do you floss?"
+                options={FLOSSING}
+                value={form.dental.flossFrequency}
+                onChange={(v) => set('dental', 'flossFrequency', v)}
+                error={errors['dental.flossFrequency']}
+                pills
+            />
         </div>
     );
 }

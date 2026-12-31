@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import { patientRecordQuery, saveResult, type FieldErrors } from '@/lib/queries';
 import { allErrors, emptyForm, errorsFor, stepOfError, stepsFor, stepTitle, toBody, type Form, type StepId } from './intake/form';
+import { StepList } from './intake/StepList';
 import { ConditionsStep, ConsentStep, DentalStep, GuardianStep, MedicalStep, PersonalStep, ReviewStep, type StepProps } from './intake/steps';
 
 // docs/design-brief.md section 6: one question group per screen, progress shown, a review screen
@@ -54,6 +55,7 @@ function IntakeFlow({ id, prefill }: { id: string; prefill: { fullName: string; 
     // The Pending Intake Patient's name and phone are already on file, so they start filled in.
     const [form, setForm] = useState<Form>({ ...emptyForm, personal: { ...emptyForm.personal, ...prefill } });
     const [step, setStep] = useState<StepId>('personal');
+    const [visited, setVisited] = useState<ReadonlySet<StepId>>(new Set<StepId>(['personal']));
     // Errors only appear after the Patient taps Next (or Save), then clear field by field as they type.
     const [shown, setShown] = useState<FieldErrors>({});
     const [done, setDone] = useState(false);
@@ -63,6 +65,7 @@ function IntakeFlow({ id, prefill }: { id: string; prefill: { fullName: string; 
 
     useEffect(() => {
         window.scrollTo(0, 0);
+        setVisited((v) => (v.has(step) ? v : new Set(v).add(step)));
     }, [step]);
 
     const set: StepProps['set'] = (section, key, value) => {
@@ -118,70 +121,83 @@ function IntakeFlow({ id, prefill }: { id: string; prefill: { fullName: string; 
 
     const errors = errorsFor(step, shown);
     const props: StepProps = { form, errors, set };
+    const problems = allErrors(form);
+    const ticked = form.medical.conditions.length;
 
     return (
-        <div className="mx-auto flex max-w-[480px] flex-col gap-4 pb-24 md:pb-0">
-            <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between text-sm font-semibold text-muted-foreground">
-                    <span>Step {index + 1} of {steps.length}</span>
-                    <span>{stepTitle[step]}</span>
+        <div className="lg:flex lg:items-start lg:gap-6">
+            <StepList
+                steps={steps}
+                current={step}
+                visited={visited}
+                complete={(s) => s !== 'review' && Object.keys(errorsFor(s, problems)).length === 0}
+                onOpen={setStep}
+            />
+            <div className="mx-auto flex max-w-[480px] flex-col gap-4 pb-24 md:pb-0 lg:mx-0 lg:min-w-0 lg:max-w-[820px] lg:flex-1 lg:rounded-lg lg:bg-card lg:p-6 lg:shadow-sm">
+                <div className="flex flex-col gap-2 lg:hidden">
+                    <div className="flex items-center justify-between text-sm font-semibold text-muted-foreground">
+                        <span>Step {index + 1} of {steps.length}</span>
+                        <span>{stepTitle[step]}</span>
+                    </div>
+                    <div
+                        role="progressbar"
+                        aria-label="Intake progress"
+                        aria-valuemin={1}
+                        aria-valuemax={steps.length}
+                        aria-valuenow={index + 1}
+                        className="h-2 overflow-hidden rounded-full bg-border"
+                    >
+                        <div className="h-full rounded-full bg-signal transition-all" style={{ width: `${((index + 1) / steps.length) * 100}%` }} />
+                    </div>
                 </div>
-                <div
-                    role="progressbar"
-                    aria-label="Intake progress"
-                    aria-valuemin={1}
-                    aria-valuemax={steps.length}
-                    aria-valuenow={index + 1}
-                    className="h-2 overflow-hidden rounded-full bg-border"
-                >
-                    <div className="h-full rounded-full bg-signal transition-all" style={{ width: `${((index + 1) / steps.length) * 100}%` }} />
-                </div>
-            </div>
 
-            <h1 className="text-[24px] font-bold leading-[30px] tracking-tight">
-                {step === 'review' ? 'Check your answers' : stepTitle[step]}
-            </h1>
+                <h1 className="text-[24px] font-bold leading-[30px] tracking-tight">
+                    {step === 'review' ? 'Check your answers' : stepTitle[step]}
+                </h1>
 
-            {step === 'personal' && <PersonalStep {...props} />}
-            {step === 'guardian' && <GuardianStep {...props} />}
-            {step === 'medical' && <MedicalStep {...props} />}
-            {step === 'conditions' && <ConditionsStep {...props} />}
-            {step === 'dental' && <DentalStep {...props} />}
-            {step === 'consent' && (
-                <ConsentStep form={form} errors={errors} onConsent={(v) => { setForm((f) => ({ ...f, consent: v })); setShown({}); }} />
-            )}
-            {step === 'review' && <ReviewStep form={form} goTo={setStep} />}
+                {step === 'personal' && <PersonalStep {...props} />}
+                {step === 'guardian' && <GuardianStep {...props} />}
+                {step === 'medical' && <MedicalStep {...props} />}
+                {step === 'conditions' && <ConditionsStep {...props} />}
+                {step === 'dental' && <DentalStep {...props} />}
+                {step === 'consent' && (
+                    <ConsentStep form={form} errors={errors} onConsent={(v) => { setForm((f) => ({ ...f, consent: v })); setShown({}); }} />
+                )}
+                {step === 'review' && <ReviewStep form={form} goTo={setStep} />}
 
-            {save.isError && (
-                <p role="alert" className="rounded-md bg-[var(--danger-soft)] p-3 text-destructive">
-                    Couldn't save. Check your connection and try again.
-                </p>
-            )}
-            {step === 'review' && Object.keys(shown).length > 0 && (
-                <p role="alert" className="rounded-md bg-[var(--danger-soft)] p-3 text-destructive">
-                    Some answers need fixing. Tap Edit on that section.
-                </p>
-            )}
+                {save.isError && (
+                    <p role="alert" className="rounded-md bg-[var(--danger-soft)] p-3 text-destructive">
+                        Couldn't save. Check your connection and try again.
+                    </p>
+                )}
+                {step === 'review' && Object.keys(shown).length > 0 && (
+                    <p role="alert" className="rounded-md bg-[var(--danger-soft)] p-3 text-destructive">
+                        Some answers need fixing. Tap Edit on that section.
+                    </p>
+                )}
 
-            <div className="fixed inset-x-0 bottom-[76px] z-10 border-t bg-background px-4 pb-3 pt-3 md:static md:border-0 md:bg-transparent md:p-0 md:pt-2">
-                <div className="mx-auto flex max-w-[480px] gap-3">
-                    {index === 0 ? (
-                        <Button asChild variant="secondary" className="h-12 flex-1">
-                            <Link to={`/patients/${id}`}><ChevronLeft aria-hidden />Cancel</Link>
-                        </Button>
-                    ) : (
-                        <Button type="button" variant="secondary" className="h-12 flex-1" onClick={() => setStep(steps[index - 1])}>
-                            <ChevronLeft aria-hidden />Back
-                        </Button>
-                    )}
-                    {step === 'review' ? (
-                        <Button type="button" className="h-12 flex-[2] text-base font-bold" disabled={save.isPending} onClick={submit}>
-                            {save.isPending && <Loader2 className="animate-spin" aria-hidden />}
-                            {save.isPending ? 'Saving…' : 'Save Intake'}
-                        </Button>
-                    ) : (
-                        <Button type="button" className="h-12 flex-[2] text-base font-bold" onClick={next}>Next</Button>
-                    )}
+                <div className="fixed inset-x-0 bottom-[76px] z-10 border-t bg-background px-4 pb-3 pt-3 md:static md:border-0 md:bg-transparent md:p-0 md:pt-2">
+                    <div className="mx-auto flex max-w-[480px] gap-3 lg:mr-0 lg:max-w-[360px]">
+                        {index === 0 ? (
+                            <Button asChild variant="secondary" className="h-12 flex-1">
+                                <Link to={`/patients/${id}`}><ChevronLeft aria-hidden />Cancel</Link>
+                            </Button>
+                        ) : (
+                            <Button type="button" variant="secondary" className="h-12 flex-1" onClick={() => setStep(steps[index - 1])}>
+                                <ChevronLeft aria-hidden />Back
+                            </Button>
+                        )}
+                        {step === 'review' ? (
+                            <Button type="button" className="h-12 flex-[2] text-base font-bold" disabled={save.isPending} onClick={submit}>
+                                {save.isPending && <Loader2 className="animate-spin" aria-hidden />}
+                                {save.isPending ? 'Saving…' : 'Save Intake'}
+                            </Button>
+                        ) : (
+                            <Button type="button" className="h-12 flex-[2] text-base font-bold" onClick={next}>
+                                {step === 'conditions' && ticked > 0 ? `Next · ${ticked} selected` : 'Next'}
+                            </Button>
+                        )}
+                    </div>
                 </div>
             </div>
         </div>

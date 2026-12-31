@@ -163,7 +163,7 @@ export function parseIntake(body: unknown, today: string): Result<IntakeInput> {
             guardian = {
                 id: typeof gSrc.id === 'string' && gSrc.id ? gSrc.id : null,
                 name: g.required('name', "Enter the Guardian's name."),
-                relationship: g.required('relationship', 'Enter how the Guardian is related.', 100),
+                relationship: g.required('relationship', 'Say how the Guardian is related.', 100),
                 phone: g.phone('phone') ?? '',
             };
         }
@@ -211,8 +211,8 @@ export function parseIntake(body: unknown, today: string): Result<IntakeInput> {
         formerDentistAddress: d.optional('formerDentistAddress', 500),
         lastDentalCare: d.date('lastDentalCare', '', today, false),
         symptoms: d.keys('symptoms', SYMPTOMS),
-        brushFrequency: d.required('brushFrequency', 'Enter how often you brush.', 100),
-        flossFrequency: d.required('flossFrequency', 'Enter how often you floss.', 100),
+        brushFrequency: d.required('brushFrequency', 'Choose how often you brush.', 100),
+        flossFrequency: d.required('flossFrequency', 'Choose how often you floss.', 100),
     };
 
     if (b.consent !== true) errors.consent = 'Tick the box to give consent.';

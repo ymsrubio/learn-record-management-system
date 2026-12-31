@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { ChevronLeft, ChevronRight, Clock, Plus } from 'lucide-react';
 import { ScheduleGrid, type Period } from '@/components/ScheduleGrid';
+import { ScheduleLegend } from '@/components/ScheduleLegend';
 import { Button } from '@/components/ui/button';
 import { appointmentsRangeQuery, workingHoursQuery } from '@/lib/schedule-queries';
 import { addDays, clinicToday, dayName, dayNumber, dayTitle, formatMinutes, monthTitle, weekOf, weekdayOf } from '@/lib/schedule';
@@ -127,6 +128,8 @@ export function Schedule() {
                 </div>
             )}
 
+            {view === 'week' && <ScheduleLegend />}
+
             {appointments.isError || workingHours.isError ? (
                 <p role="alert" className="rounded-md bg-[var(--danger-soft)] p-3 text-destructive">
                     Couldn't load the Schedule. Reload to try again.
@@ -140,14 +143,14 @@ export function Schedule() {
                     onTouchStart={onTouchStart}
                     onTouchEnd={onTouchEnd}
                     className="overflow-hidden rounded-2xl bg-card py-3 pr-1 shadow-sm"
-                    style={{ touchAction: 'pan-y' }}
+                    style={{ touchAction: view === 'day' ? 'pan-y' : undefined }}
                 >
                     {dayCount === 0 && view === 'day' && (
                         <p role="status" className="px-4 py-2 text-sm text-muted-foreground">
                             No appointments on this day. Tap a time to book one.
                         </p>
                     )}
-                    <ScheduleGrid dates={shown} appointments={appointments.data!} hours={hours} />
+                    <ScheduleGrid dates={shown} focusDate={date} appointments={appointments.data!} hours={hours} />
                 </div>
             )}
         </div>

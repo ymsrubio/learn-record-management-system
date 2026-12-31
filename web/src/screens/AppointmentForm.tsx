@@ -15,11 +15,12 @@ import { api } from '@/lib/api';
 import { appointmentDate } from '@/lib/appointment-time';
 import { useAppointmentWarnings } from '@/lib/appointment-warnings';
 import { useOpenNote } from '@/lib/open-note';
-import { appointmentQuery, saveResult, type FieldErrors } from '@/lib/queries';
 import { formatMinutes, minutesOf } from '@/lib/schedule';
 import { useDebounced } from '@/lib/useDebounced';
 import { useIsWide } from '@/lib/useIsWide';
 import { cn } from '@/lib/utils';
+import { appointmentQuery, saveResult, type FieldErrors } from '@/lib/queries';
+import { patientRecordQuery } from '@/lib/queries';
 
 type Saved = {
     appointment: { id: string; patientId: string; patientName: string; date: string; time: string };
@@ -96,12 +97,9 @@ function CreateAppointment() {
 
     // ?patientId= arrives from the Patient Record's Create appointment action.
     const preset = useQuery({
-        queryKey: ['patients', presetId],
+        ...patientRecordQuery(presetId ?? ''),
         enabled: presetId !== null && patient === null,
-        queryFn: async () => {
-            const res = await api.api.patients[':id'].$get({ param: { id: presetId! } });
-            return res.ok ? (await res.json()).patient : null;
-        },
+        select: (record) => record?.patient ?? null,
     });
     const picked = patient ?? (presetId && preset.data ? { id: preset.data.id, fullName: preset.data.fullName } : null);
 

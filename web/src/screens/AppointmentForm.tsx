@@ -8,6 +8,7 @@ import { PatientPicker, type PickedPatient } from '@/components/PatientPicker';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import { useAppointmentWarnings } from '@/lib/appointment-warnings';
+import { useOpenNote } from '@/lib/open-note';
 import { appointmentQuery, saveResult, type FieldErrors } from '@/lib/queries';
 import { patientRecordQuery } from '@/lib/queries';
 
@@ -200,8 +201,8 @@ function CreateAppointment() {
 
 const statusActions = [
     { status: 'completed', label: 'Complete', icon: CheckCircle2 },
-    { status: 'cancelled', label: 'Cancel', icon: Ban },
     { status: 'no_show', label: 'Mark no-show', icon: UserX },
+    { status: 'cancelled', label: 'Cancel', icon: Ban },
 ] as const;
 
 function EditAppointment({ id }: { id: string }) {
@@ -271,18 +272,29 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
         },
     });
 
+    const queryClient = useQueryClient();
+    const openNote = useOpenNote(appointment.id);
+    const statusKey = ['appointments', appointment.id, 'status'];
     const changeStatus = useMutation({
+        mutationKey: statusKey,
         mutationFn: async (status: 'scheduled' | 'completed' | 'cancelled' | 'no_show') => {
             const res = await api.api.appointments[':id'].status.$post({ param: { id: appointment.id }, json: { status } });
             if (res.status === 409) throw new Error((await res.json() as { error: string }).error);
             return saveResult<Loaded>(res);
         },
-        onSuccess: async (result) => {
+        onSuccess: async (result, status) => {
             if (!result.ok) return;
             setNotice('');
-            await onSaved(result.data);
+            const refreshed = onSaved(result.data);
+            if (status === 'completed') openNote();
+            await refreshed;
         },
     });
+
+    // `isPending` only updates on the next render, so a fast double tap could get past it.
+    const tapStatus = (status: keyof typeof statusLabel) => {
+        if (queryClient.isMutating({ mutationKey: statusKey }) === 0) changeStatus.mutate(status);
+    };
 
     function onSubmit(event: FormEvent) {
         event.preventDefault();
@@ -348,7 +360,14 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
             <section aria-label="Status" className="flex flex-col gap-2">
                 <h2 className="font-bold">Status</h2>
                 {offered.map(({ status, label, icon: Icon }) => (
-                    <Button key={status} type="button" variant="secondary" className="h-12" disabled={busy} onClick={() => changeStatus.mutate(status)}>
+                    <Button
+                        key={status}
+                        type="button"
+                        variant={status === 'completed' ? 'default' : 'secondary'}
+                        className="h-12"
+                        disabled={busy}
+                        onClick={() => tapStatus(status)}
+                    >
                         <Icon aria-hidden />
                         {label}
                     </Button>
@@ -370,7 +389,7 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
                         variant="secondary"
                         className="h-12"
                         disabled={busy || appointment.statusLocked}
-                        onClick={() => changeStatus.mutate('scheduled')}
+                        onClick={() => tapStatus('scheduled')}
                     >
                         <RotateCcw aria-hidden />
                         Back to Scheduled

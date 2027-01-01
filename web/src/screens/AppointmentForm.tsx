@@ -7,6 +7,7 @@ import { Field } from '@/components/Field';
 import { PatientPicker, type PickedPatient } from '@/components/PatientPicker';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
+import { useAppointmentWarnings } from '@/lib/appointment-warnings';
 import { appointmentQuery, saveResult, type FieldErrors } from '@/lib/queries';
 import { patientRecordQuery } from '@/lib/queries';
 
@@ -85,6 +86,8 @@ function CreateAppointment() {
     });
     const picked = patient ?? (presetId && preset.data ? { id: preset.data.id, fullName: preset.data.fullName } : null);
 
+    const check = useAppointmentWarnings({ date, time, durationMinutes: duration }, !walkIn && saved === null);
+
     const save = useMutation({
         mutationFn: async (): Promise<{ ok: true; data: Saved } | { ok: false; errors: FieldErrors }> => {
             let patientId = picked?.id;
@@ -107,7 +110,9 @@ function CreateAppointment() {
             if (!result.ok) return setErrors(result.errors);
             setErrors({});
             await queryClient.invalidateQueries({ queryKey: ['patients'] });
-            await queryClient.invalidateQueries({ queryKey: ['appointments'] });
+            // Only mark them stale. Refetching here would run this form's own check again, which would
+            // find the Appointment just saved and hold up the next line until it answered.
+            await queryClient.invalidateQueries({ queryKey: ['appointments'], refetchType: 'none' });
             setSaved(result.data);
         },
     });
@@ -182,6 +187,7 @@ function CreateAppointment() {
                             ))}
                         </select>
                     </div>
+                    <AppointmentWarnings {...check} unsaved />
                     <Field id="reason" label="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
                 </>
             )}
@@ -245,6 +251,10 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
     const [errors, setErrors] = useState<FieldErrors>({});
     const [notice, setNotice] = useState('');
 
+    // The saved Appointment already carries its own warnings, so only other values need a check.
+    const changed = date !== appointment.date || time !== appointment.time || duration !== appointment.durationMinutes;
+    const check = useAppointmentWarnings({ date, time, durationMinutes: duration, excludeId: appointment.id }, changed);
+
     const save = useMutation({
         mutationFn: async () =>
             saveResult<Loaded>(
@@ -297,8 +307,6 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
                 </p>
             </section>
 
-            <AppointmentWarnings warnings={warnings} />
-
             <div className="grid grid-cols-2 gap-3">
                 <Field id="date" label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} error={errors.date} />
                 <Field id="time" label="Start time" type="time" value={time} onChange={(e) => setTime(e.target.value)} error={errors.time} />
@@ -321,6 +329,7 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
                 </select>
                 {errors.durationMinutes && <p className="text-sm text-destructive">{errors.durationMinutes}</p>}
             </div>
+            {changed ? <AppointmentWarnings {...check} unsaved /> : <AppointmentWarnings warnings={warnings} />}
             <Field id="reason" label="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
 
             {notice && (

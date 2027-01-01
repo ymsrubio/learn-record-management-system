@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { ChevronLeft, Loader2, MessageSquarePlus, Pencil } from 'lucide-react';
+import { ArchivedNotice } from '@/components/ArchivedNotice';
 import { LockBadge } from '@/components/LockBadge';
 import { MedicalAlerts } from '@/components/MedicalAlerts';
 import { Button } from '@/components/ui/button';
@@ -49,9 +50,9 @@ export function TreatmentNote() {
         );
     }
 
-    const { appointment, alerts, pendingIntake, consentGivenOn, note } = data;
+    const { appointment, alerts, pendingIntake, consentGivenOn, patientArchived, note } = data;
     const when = clinicParts(appointment.startAt);
-    const canWrite = appointment.status === 'completed';
+    const canWrite = appointment.status === 'completed' && !patientArchived;
 
     return (
         <div className="mx-auto flex max-w-[640px] flex-col gap-4 pb-24 md:pb-0">
@@ -71,7 +72,12 @@ export function TreatmentNote() {
 
             <MedicalAlerts alerts={alerts} pendingIntake={pendingIntake} consentGivenOn={consentGivenOn} />
 
-            {!note && !canWrite && (
+            {patientArchived && <ArchivedNotice patientId={appointment.patientId} />}
+
+            {!note && patientArchived && (
+                <p className="rounded-lg bg-card p-4 text-muted-foreground shadow-sm">No Treatment Note was written for this Appointment.</p>
+            )}
+            {!note && !canWrite && !patientArchived && (
                 <p className="rounded-lg bg-card p-4 text-muted-foreground shadow-sm">
                     A Treatment Note can only be written on a Completed Appointment.{' '}
                     <Link to={`/appointments/${appointment.id}`} className="font-bold text-signal">
@@ -80,25 +86,25 @@ export function TreatmentNote() {
                 </p>
             )}
             {!note && canWrite && <NoteForm appointmentId={appointment.id} initial={null} onDone={() => {}} />}
-            {note && editing && !note.locked ? (
+            {note && editing && !note.locked && !patientArchived ? (
                 <NoteForm appointmentId={appointment.id} initial={note} onDone={() => setEditing(false)} />
             ) : (
                 note && (
                     <>
                         <NoteBody note={note} />
-                        {!note.locked && (
+                        {!note.locked && !patientArchived && (
                             <Button className="h-12" onClick={() => setEditing(true)}>
                                 <Pencil aria-hidden />
                                 Edit note
                             </Button>
                         )}
-                        {note.locked && !amending && (
+                        {note.locked && !amending && !patientArchived && (
                             <Button className="h-12" onClick={() => setAmending(true)}>
                                 <MessageSquarePlus aria-hidden />
                                 Add amendment
                             </Button>
                         )}
-                        {note.locked && amending && <AmendmentForm appointmentId={appointment.id} onDone={() => setAmending(false)} />}
+                        {note.locked && amending && !patientArchived && <AmendmentForm appointmentId={appointment.id} onDone={() => setAmending(false)} />}
                     </>
                 )
             )}

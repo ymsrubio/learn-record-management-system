@@ -293,3 +293,101 @@ describe('Medical History alerts', () => {
         expect((await record(session, id)).alerts).toEqual([]);
     });
 });
+
+describe('Medical History and Dental History on the Patient Record', () => {
+    const medical = {
+        seriousIllness: true,
+        seriousIllnessDetails: 'Heart bypass, 2019',
+        bloodTransfusion: true,
+        transfusionDates: 'March 2019',
+        pregnant: false,
+        nursing: true,
+        birthControl: false,
+        conditions: ['diabetes', 'high-blood-pressure'],
+        medications: 'Warfarin 5mg',
+        allergies: ['aspirin', 'penicillin'],
+        allergiesOther: 'Latex',
+    };
+    const dental = {
+        visitReason: 'Toothache',
+        formerDentistName: 'Dr. Lim',
+        formerDentistContact: '221-3914',
+        formerDentistAddress: '5 Quezon Ave, Iligan City',
+        lastDentalCare: '2026-03-14',
+        symptoms: ['bleeding-gums', 'sensitivity-cold'],
+        brushFrequency: 'Twice a day',
+        flossFrequency: 'Rarely',
+    };
+    const full = { ...intake({ personal: { sex: 'female' }, medical }), dental };
+
+    it('are both null before the Intake', async () => {
+        const session = await signInAsDentist(app);
+        const rec = await record(session, await quickAdd(session));
+        expect(rec.medicalHistory).toBeNull();
+        expect(rec.dentalHistory).toBeNull();
+    });
+
+    it('return every answer after the Intake, with ticked items as keys', async () => {
+        const session = await signInAsDentist(app);
+        const id = await quickAdd(session);
+        await submit(session, id, full);
+        const rec = await record(session, id);
+        expect(rec.medicalHistory).toEqual(medical);
+        expect(rec.dentalHistory).toEqual(dental);
+    });
+
+    it('return null for answers left blank or not asked', async () => {
+        const session = await signInAsDentist(app);
+        const id = await quickAdd(session);
+        await submit(session, id, intake());
+        const rec = await record(session, id);
+        expect(rec.medicalHistory).toEqual({
+            seriousIllness: false,
+            seriousIllnessDetails: null,
+            bloodTransfusion: false,
+            transfusionDates: null,
+            pregnant: null,
+            nursing: null,
+            birthControl: null,
+            conditions: [],
+            medications: null,
+            allergies: [],
+            allergiesOther: null,
+        });
+        expect(rec.dentalHistory).toEqual({
+            visitReason: 'Toothache',
+            formerDentistName: null,
+            formerDentistContact: null,
+            formerDentistAddress: null,
+            lastDentalCare: null,
+            symptoms: [],
+            brushFrequency: 'Twice a day',
+            flossFrequency: 'Rarely',
+        });
+    });
+
+    it('follow a corrected Intake', async () => {
+        const session = await signInAsDentist(app);
+        const id = await quickAdd(session);
+        await submit(session, id, full);
+        const corrected = {
+            medical: { ...medical, medications: 'Losartan', conditions: ['asthma'] },
+            dental: { ...dental, lastDentalCare: '2026-05-02', symptoms: [] },
+        };
+        await submit(session, id, { ...full, ...corrected });
+        const rec = await record(session, id);
+        expect(rec.medicalHistory).toEqual(corrected.medical);
+        expect(rec.dentalHistory).toEqual(corrected.dental);
+    });
+
+    it('are still returned for an Archived Patient', async () => {
+        const session = await signInAsDentist(app);
+        const id = await quickAdd(session);
+        await submit(session, id, full);
+        expect((await request(`/api/patients/${id}/archive`, send(session, 'POST'))).status).toBe(200);
+        const rec = await record(session, id);
+        expect(rec.patient.flags.archived).toBe(true);
+        expect(rec.medicalHistory).toEqual(medical);
+        expect(rec.dentalHistory).toEqual(dental);
+    });
+});

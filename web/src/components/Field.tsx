@@ -16,7 +16,7 @@ export function Field({ id, label, error, className, ...input }: FieldProps) {
                 aria-invalid={error ? true : undefined}
                 aria-describedby={error ? `${id}-error` : undefined}
                 className={cn(
-                    'h-12 w-full min-w-0 rounded-md border bg-card px-3 text-base placeholder:text-[#6b7385]',
+                    'h-12 w-full min-w-0 rounded-md border bg-card px-3 text-base placeholder:text-[#6b7385] disabled:bg-muted disabled:text-muted-foreground',
                     error ? 'border-2 border-destructive' : 'border-input',
                     className,
                 )}

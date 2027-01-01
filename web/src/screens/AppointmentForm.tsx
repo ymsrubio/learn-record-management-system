@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Ban, CalendarCheck, CheckCircle2, FileText, Footprints, Loader2, RotateCcw, UserX, X } from 'lucide-react';
 import { AppointmentWarnings, type Warnings } from '@/components/AppointmentWarnings';
+import { ArchivedNotice } from '@/components/ArchivedNotice';
 import { Field } from '@/components/Field';
 import { PatientPicker, type PickedPatient } from '@/components/PatientPicker';
 import { Button } from '@/components/ui/button';
@@ -307,6 +308,7 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
     }
 
     const busy = save.isPending || changeStatus.isPending;
+    const archived = appointment.patientArchived;
     const offered = appointment.status === 'scheduled' ? statusActions : [];
 
     return (
@@ -324,19 +326,22 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
                 </p>
             </section>
 
-            <div className="grid grid-cols-2 gap-3">
+            {archived && <ArchivedNotice patientId={appointment.patientId} />}
+
+            <fieldset disabled={archived} className="grid min-w-0 grid-cols-2 gap-3">
                 <Field id="date" label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} error={errors.date} />
                 <Field id="time" label="Start time" type="time" value={time} onChange={(e) => setTime(e.target.value)} error={errors.time} />
-            </div>
+            </fieldset>
             <div className="flex flex-col gap-2">
                 <label htmlFor="duration" className="text-sm font-semibold leading-5">
                     Duration
                 </label>
                 <select
                     id="duration"
+                    disabled={archived}
                     value={duration}
                     onChange={(e) => setDuration(Number(e.target.value))}
-                    className="h-12 w-full rounded-md border border-input bg-card px-3 text-base"
+                    className="h-12 w-full rounded-md border border-input bg-card px-3 text-base disabled:opacity-50"
                 >
                     {[...new Set([...DURATIONS, appointment.durationMinutes])].sort((a, b) => a - b).map((m) => (
                         <option key={m} value={m}>
@@ -347,7 +352,7 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
                 {errors.durationMinutes && <p className="text-sm text-destructive">{errors.durationMinutes}</p>}
             </div>
             {changed ? <AppointmentWarnings {...check} unsaved /> : <AppointmentWarnings warnings={warnings} />}
-            <Field id="reason" label="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
+            <Field id="reason" label="Reason (optional)" disabled={archived} value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
 
             {notice && (
                 <p role="status" className="text-sm font-semibold text-muted-foreground">
@@ -364,47 +369,58 @@ function EditForm({ data, onSaved }: { data: Loaded; onSaved: (next: Loaded) => 
                 </p>
             )}
 
-            <SaveBar pending={save.isPending} label="Save changes" pendingLabel="Saving…" />
+            {!archived && <SaveBar pending={save.isPending} label="Save changes" pendingLabel="Saving…" />}
 
-            <section aria-label="Status" className="flex flex-col gap-2">
-                <h2 className="font-bold">Status</h2>
-                {offered.map(({ status, label, icon: Icon }) => (
-                    <Button
-                        key={status}
-                        type="button"
-                        variant={status === 'completed' ? 'default' : 'secondary'}
-                        className="h-12"
-                        disabled={busy}
-                        onClick={() => tapStatus(status)}
-                    >
-                        <Icon aria-hidden />
-                        {label}
-                    </Button>
-                ))}
-                {appointment.status === 'completed' && (
-                    <Button asChild className="h-12">
-                        <Link to={`/appointments/${appointment.id}/note`}>
-                            <FileText aria-hidden />
-                            {appointment.statusLocked ? 'Open Treatment Note' : 'Write Treatment Note'}
-                        </Link>
-                    </Button>
-                )}
-                {appointment.statusLocked && (
-                    <p className="text-sm text-muted-foreground">This Appointment has a Treatment Note, so it stays Completed.</p>
-                )}
-                {appointment.status !== 'scheduled' && (
-                    <Button
-                        type="button"
-                        variant="secondary"
-                        className="h-12"
-                        disabled={busy || appointment.statusLocked}
-                        onClick={() => tapStatus('scheduled')}
-                    >
-                        <RotateCcw aria-hidden />
-                        Back to Scheduled
-                    </Button>
-                )}
-            </section>
+            {archived && appointment.statusLocked && (
+                <Button asChild variant="secondary" className="h-12">
+                    <Link to={`/appointments/${appointment.id}/note`}>
+                        <FileText aria-hidden />
+                        Open Treatment Note
+                    </Link>
+                </Button>
+            )}
+
+            {!archived && (
+                <section aria-label="Status" className="flex flex-col gap-2">
+                    <h2 className="font-bold">Status</h2>
+                    {offered.map(({ status, label, icon: Icon }) => (
+                        <Button
+                            key={status}
+                            type="button"
+                            variant={status === 'completed' ? 'default' : 'secondary'}
+                            className="h-12"
+                            disabled={busy}
+                            onClick={() => tapStatus(status)}
+                        >
+                            <Icon aria-hidden />
+                            {label}
+                        </Button>
+                    ))}
+                    {appointment.status === 'completed' && (
+                        <Button asChild className="h-12">
+                            <Link to={`/appointments/${appointment.id}/note`}>
+                                <FileText aria-hidden />
+                                {appointment.statusLocked ? 'Open Treatment Note' : 'Write Treatment Note'}
+                            </Link>
+                        </Button>
+                    )}
+                    {appointment.statusLocked && (
+                        <p className="text-sm text-muted-foreground">This Appointment has a Treatment Note, so it stays Completed.</p>
+                    )}
+                    {appointment.status !== 'scheduled' && (
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            className="h-12"
+                            disabled={busy || appointment.statusLocked}
+                            onClick={() => tapStatus('scheduled')}
+                        >
+                            <RotateCcw aria-hidden />
+                            Back to Scheduled
+                        </Button>
+                    )}
+                </section>
+            )}
         </form>
     );
 }

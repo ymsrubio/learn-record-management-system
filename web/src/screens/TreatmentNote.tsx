@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
-import { ChevronLeft, Loader2, MessageSquarePlus, Pencil } from 'lucide-react';
+import { ChevronLeft, Clock, Loader2, MessageSquarePlus, Pencil } from 'lucide-react';
 import { ArchivedNotice } from '@/components/ArchivedNotice';
 import { LockBadge } from '@/components/LockBadge';
 import { MedicalAlerts } from '@/components/MedicalAlerts';
@@ -233,6 +233,14 @@ function NoteForm({ appointmentId, initial, onDone }: { appointmentId: string; i
     if (initial) {
         return (
             <form ref={form} onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+                {/* An unlocked note was written today, so its last minute is always tonight, clinic time (worker/notes/rules.ts). */}
+                <p className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-success-soft px-3 text-[13px] font-bold text-success">
+                        <Clock className="size-3.5" aria-hidden />
+                        Editable until 11:59 PM today
+                    </span>
+                    <span className="text-xs text-muted-foreground">Saved today, {clinicParts(initial.updatedAt).time}</span>
+                </p>
                 {fields}
                 {failed}
                 <div className="flex gap-2">
@@ -261,8 +269,9 @@ function NoteForm({ appointmentId, initial, onDone }: { appointmentId: string; i
             </div>
             <div className={SIDE}>
                 <DraftsTotal drafts={drafts} />
-                <p className="text-sm text-muted-foreground">
-                    You can edit the note until 11:59 PM today. Saved Services can't be edited, only crossed out with a reason.
+                <p className="flex gap-2 text-sm text-muted-foreground">
+                    <Clock className="mt-px size-[18px] shrink-0" aria-hidden />
+                    <span>You can edit the note until 11:59 PM today. After that it's Locked. Saved Services can't be edited, only crossed out with a reason.</span>
                 </p>
                 {failed}
                 <div className="flex">{submit}</div>

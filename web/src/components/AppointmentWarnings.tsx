@@ -12,14 +12,16 @@ type Props = {
     failed?: boolean;
     // The values warned about are not saved yet, so say that saving is still allowed.
     unsaved?: boolean;
+    // What is still allowed, when it is not saving a form.
+    stillAllowed?: string;
 };
 
 // Warnings never block saving (docs/design-brief.md section 7). Each overlap names the other Appointment.
 // The box stays on the page while empty, because a screen reader only announces text added to a
 // status that is already there. The negative margin cancels the parent's gap-4 meanwhile.
-export function AppointmentWarnings({ warnings, failed = false, unsaved = false }: Props) {
+export function AppointmentWarnings({ warnings, failed = false, unsaved = false, stillAllowed = 'You can still save.' }: Props) {
     const overlaps = warnings?.overlaps ?? [];
-    const canStillSave = unsaved && <span className="block text-sm font-normal text-foreground">You can still save.</span>;
+    const canStillSave = unsaved && <span className="block text-sm font-normal text-foreground">{stillAllowed}</span>;
     return (
         <div className="flex flex-col gap-2 empty:-mt-4" role="status">
             {overlaps.length > 0 && (

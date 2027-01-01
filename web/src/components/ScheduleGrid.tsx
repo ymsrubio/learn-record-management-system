@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Plus } from 'lucide-react';
+import { medicalLine, MedicalLine } from '@/components/MedicalLine';
 import { OUTSIDE_HOURS_FILL, STATUS } from '@/components/ScheduleLegend';
 import { freeTimes, type FreeTime } from '@/lib/free-time';
 import { cn } from '@/lib/utils';
@@ -14,6 +15,7 @@ export type ScheduleAppointment = {
     durationMinutes: number;
     reason: string | null;
     status: 'scheduled' | 'completed' | 'cancelled' | 'no_show';
+    medical: { alerts: string[]; pendingIntake: boolean };
 };
 export type Period = { open: number; close: number };
 
@@ -22,7 +24,7 @@ const LINE_PX = 16;
 const SLOT_MINUTES = 30;
 
 // The visible hours are the clinic day (8:00 to 17:00) stretched to fit any Appointment outside it.
-export function visibleRange(appointments: ScheduleAppointment[], periods: Period[]): { from: number; to: number } {
+export function visibleRange(appointments: Pick<ScheduleAppointment, 'time' | 'durationMinutes'>[], periods: Period[]): { from: number; to: number } {
     const starts = [...periods.map((p) => p.open), ...appointments.map((a) => minutesOf(a.time))];
     const ends = [...periods.map((p) => p.close), ...appointments.map((a) => minutesOf(a.time) + a.durationMinutes)];
     return { from: Math.floor(Math.min(...starts) / 60) * 60, to: Math.ceil(Math.max(...ends) / 60) * 60 };
@@ -43,7 +45,8 @@ function StatusMark({ status, labelClass }: { status: ScheduleAppointment['statu
 
 // The status icon and the name. The last word of the name goes on its own line when the whole name does
 // not fit on one, so a long name always shows how it starts and how it ends.
-function WeekName({ appointment, lines }: { appointment: ScheduleAppointment; lines: number }) {
+// `lastLine` limits the width of the bottom line, where a Medical History icon may sit.
+function WeekName({ appointment, lines, lastLine }: { appointment: ScheduleAppointment; lines: number; lastLine: string }) {
     const { icon: Icon, color } = STATUS[appointment.status];
     const icon = <Icon className={cn('mr-1 inline size-3 align-[-1px]', color)} aria-hidden />;
     const className = cn('font-semibold text-foreground', appointment.status === 'cancelled' && 'line-through');
@@ -51,7 +54,7 @@ function WeekName({ appointment, lines }: { appointment: ScheduleAppointment; li
     const startLines = Math.max(1, lines - 2);
     if (lines === 1 || words.length === 1) {
         return (
-            <strong className={cn('truncate', className)}>
+            <strong className={cn('truncate', lastLine, className)}>
                 {icon}
                 {appointment.patientName}
             </strong>
@@ -63,7 +66,7 @@ function WeekName({ appointment, lines }: { appointment: ScheduleAppointment; li
                 {icon}
                 {words.slice(0, -1).join(' ')}
             </span>
-            <span className="max-w-full truncate">{words.at(-1)}</span>
+            <span className={cn('truncate', lastLine)}>{words.at(-1)}</span>
         </strong>
     );
 }
@@ -77,7 +80,19 @@ function Block({ appointment, lane, lanes, from, week }: { appointment: Schedule
     const lines = Math.floor((height - 4) / LINE_PX);
     const tall = lines >= 4;
     const marked = status !== 'scheduled';
-    const label = `${formatMinutes(start)} to ${formatMinutes(end)}, ${appointment.patientName}${appointment.reason ? `, ${appointment.reason}` : ''}, ${STATUS[status].label}`;
+    const medical = medicalLine(appointment.medical);
+    const label = [
+        `${formatMinutes(start)} to ${formatMinutes(end)}`,
+        appointment.patientName,
+        appointment.reason,
+        STATUS[status].label,
+        medical?.text,
+    ]
+        .filter(Boolean)
+        .join(', ');
+    // An alert takes the last line. Where that leaves no line for the reason or the status,
+    // they move up beside the name.
+    const crowded = medical !== null && lines <= 3;
     return (
         <Link
             to={`/appointments/${appointment.id}`}
@@ -95,16 +110,29 @@ function Block({ appointment, lane, lanes, from, week }: { appointment: Schedule
         >
             {week ? (
                 <>
-                    <WeekName appointment={appointment} lines={lines} />
-                    {lines >= 3 && appointment.reason && <span className="hidden truncate md:block">{appointment.reason}</span>}
+                    <WeekName appointment={appointment} lines={lines} lastLine={medical ? 'max-w-[calc(100%-1rem)]' : 'max-w-full'} />
+                    {lines >= 3 && appointment.reason && (
+                        <span className={cn('hidden truncate md:block', medical && 'max-w-[calc(100%-1rem)]')}>{appointment.reason}</span>
+                    )}
+                    {medical && (
+                        <span className="absolute bottom-1 right-1">
+                            <MedicalLine {...medical} iconOnly />
+                        </span>
+                    )}
                 </>
             ) : (
                 <>
                     <span className="flex min-w-0 items-center justify-between gap-1">
-                        <strong className={cn('min-w-0 truncate text-[13px] font-semibold leading-4 text-foreground', status === 'cancelled' && 'line-through')}>
-                            {appointment.patientName}
-                        </strong>
-                        {marked && lines === 1 && <StatusMark status={status} labelClass="hidden @[200px]:inline" />}
+                        <span className="min-w-0 truncate">
+                            <strong className={cn('text-[13px] font-semibold leading-4 text-foreground', status === 'cancelled' && 'line-through')}>
+                                {appointment.patientName}
+                            </strong>
+                            {crowded && lines === 2 && appointment.reason && ` · ${appointment.reason}`}
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1">
+                            {medical && lines === 1 && <MedicalLine {...medical} iconOnly />}
+                            {marked && (lines === 1 || crowded) && <StatusMark status={status} labelClass="hidden @[200px]:inline" />}
+                        </span>
                     </span>
                     {lines >= 3 && (
                         <span className="truncate">
@@ -112,12 +140,13 @@ function Block({ appointment, lane, lanes, from, week }: { appointment: Schedule
                             {appointment.reason ?? ''}
                         </span>
                     )}
-                    {lines >= 2 && (
+                    {lines >= 2 && !crowded && (
                         <span className="flex min-w-0 items-center gap-1.5">
                             {(marked || tall) && <StatusMark status={status} labelClass="hidden @[76px]:inline" />}
                             {lines === 2 && <span className="truncate">{appointment.reason ?? ''}</span>}
                         </span>
                     )}
+                    {medical && lines >= 2 && <MedicalLine {...medical} maxLines={Math.max(1, lines - 3)} />}
                 </>
             )}
         </Link>

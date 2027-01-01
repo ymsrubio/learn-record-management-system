@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router';
 import { CalendarPlus, ChevronLeft, ClipboardCheck, Footprints, Hourglass, Archive, Loader2, MoreVertical, Pencil, Phone, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/Field';
+import { IntakeHistory } from '@/components/IntakeHistory';
 import { LockBadge } from '@/components/LockBadge';
 import { MedicalAlerts } from '@/components/MedicalAlerts';
 import { api } from '@/lib/api';
@@ -42,7 +43,7 @@ export function PatientRecord() {
         );
     }
 
-    const { patient, alerts, timeline, details, guardian, consentGivenOn } = data;
+    const { patient, alerts, timeline, details, guardian, consentGivenOn, medicalHistory, dentalHistory } = data;
     const first = patient.fullName.split(/\s+/)[0];
     const archived = patient.flags.archived;
 
@@ -149,6 +150,7 @@ export function PatientRecord() {
                                 <Detail label="Consent given" value={consentGivenOn && formatDate(consentGivenOn)} last />
                             </dl>
                         )}
+                        <IntakeHistory key={patient.id} dental={dentalHistory} medical={medicalHistory} />
                     </section>
                 </div>
 

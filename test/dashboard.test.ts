@@ -21,6 +21,27 @@ async function book(session: Session, patientId: string, date: string, time: str
     return ((await res.json()) as any).appointment.id as string;
 }
 
+const INTAKE = {
+    personal: {
+        fullName: 'Juan Dela Cruz',
+        birthdate: '1990-03-14',
+        sex: 'female',
+        occupation: 'Teacher',
+        mobilePhone: '09171234567',
+        address: '12 Rizal St, Iligan City',
+        emergencyContactName: 'Ben Santos',
+        emergencyContactPhone: '09181112222',
+    },
+    dental: { visitReason: 'Toothache', brushFrequency: 'Twice a day', flossFrequency: 'Rarely' },
+    consent: true,
+};
+
+async function doIntake(session: Session, patientId: string, medical: Record<string, unknown> = {}) {
+    const body = { ...INTAKE, medical: { seriousIllness: false, bloodTransfusion: false, pregnant: false, nursing: false, birthControl: false, ...medical } };
+    const res = await request(`/api/patients/${patientId}/intake`, send(session, body, { 'X-Test-Now': '2026-11-02T02:00:00Z' }));
+    expect(res.status).toBe(200);
+}
+
 async function summary(session: Session, now: string) {
     const res = await request('/api/dashboard', { headers: { ...session.headers, ...at(now).headers } });
     return { res, body: (await res.json()) as any };
@@ -131,5 +152,70 @@ describe('the Dashboard summary', () => {
             { date: '2026-11-09', count: 1 },
         ]);
         expect(body.todaysAppointments).toHaveLength(3);
+    });
+});
+
+describe('the next Patient on the Dashboard', () => {
+    const MORNING = '2026-11-03T00:00:00Z'; // 08:00 in Manila
+
+    it('has the same alerts, in the same order, as the Patient Record', async () => {
+        const session = await signInAsDentist(app);
+        const patientId = await addPatient(session);
+        await doIntake(session, patientId, { conditions: ['diabetes'], allergies: ['penicillin', 'aspirin'], allergiesOther: 'Latex', pregnant: true, medications: 'Warfarin 5mg' });
+        await book(session, patientId, '2026-11-03', '09:00');
+
+        const { body } = await summary(session, MORNING);
+        expect(body.nextPatient).toEqual({
+            alerts: ['Allergy: Aspirin', 'Allergy: Penicillin', 'Allergy: Latex', 'Diabetes', 'Pregnant', 'Medications: Warfarin 5mg'],
+            pendingIntake: false,
+            consentGivenOn: '2026-11-02',
+        });
+        const record = (await (await request(`/api/patients/${patientId}`, { headers: session.headers })).json()) as any;
+        expect(body.nextPatient.alerts).toEqual(record.alerts);
+    });
+
+    it('is Pending Intake with no alerts before the Intake', async () => {
+        const session = await signInAsDentist(app);
+        await book(session, await addPatient(session), '2026-11-03', '09:00');
+        const { body } = await summary(session, MORNING);
+        expect(body.nextPatient).toEqual({ alerts: [], pendingIntake: true, consentGivenOn: null });
+    });
+
+    it('has no alerts, but is not Pending Intake, when the Intake had nothing to report', async () => {
+        const session = await signInAsDentist(app);
+        const patientId = await addPatient(session);
+        await doIntake(session, patientId);
+        await book(session, patientId, '2026-11-03', '09:00');
+        const { body } = await summary(session, MORNING);
+        expect(body.nextPatient).toEqual({ alerts: [], pendingIntake: false, consentGivenOn: '2026-11-02' });
+    });
+
+    it('is null when today has no Appointments, and when none are left', async () => {
+        const session = await signInAsDentist(app);
+        const patientId = await addPatient(session);
+        await book(session, patientId, '2026-11-04', '09:00');
+        expect((await summary(session, MORNING)).body.nextPatient).toBeNull();
+
+        await book(session, patientId, '2026-11-03', '09:00');
+        expect((await summary(session, '2026-11-03T09:00:00Z')).body.nextPatient).toBeNull();
+    });
+
+    it('stays while the Appointment is in progress, then moves on once its status changes', async () => {
+        const session = await signInAsDentist(app);
+        const ana = await addPatient(session, 'Ana Reyes');
+        const ben = await addPatient(session, 'Ben Cruz');
+        await doIntake(session, ana, { allergies: ['penicillin'] });
+        await doIntake(session, ben, { allergies: ['aspirin'] });
+        const first = await book(session, ana, '2026-11-03', '09:00');
+        const second = await book(session, ben, '2026-11-03', '10:00');
+
+        const during = await summary(session, '2026-11-03T01:10:00Z');
+        expect(during.body.nextAppointmentId).toBe(first);
+        expect(during.body.nextPatient.alerts).toEqual(['Allergy: Penicillin']);
+
+        await request(`/api/appointments/${first}/status`, send(session, { status: 'completed' }));
+        const after = await summary(session, '2026-11-03T01:10:00Z');
+        expect(after.body.nextAppointmentId).toBe(second);
+        expect(after.body.nextPatient.alerts).toEqual(['Allergy: Aspirin']);
     });
 });

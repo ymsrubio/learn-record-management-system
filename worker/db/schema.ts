@@ -1,4 +1,5 @@
-import { sqliteTable, text, integer, primaryKey, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import { sqliteTable, text, integer, primaryKey, index, uniqueIndex, check } from 'drizzle-orm/sqlite-core';
 
 // Better Auth's tables live in their own generated file; re-exported so drizzle-kit and
 // getDb() see one schema.
@@ -159,4 +160,32 @@ export const amendments = sqliteTable(
         writtenAt: integer('written_at', { mode: 'timestamp_ms' }).notNull(),
     },
     (t) => [index('amendments_note_idx').on(t.treatmentNoteId, t.writtenAt)],
+);
+
+// One thing done on an Appointment and its final price. A row is never edited or removed: a mistake is
+// crossed out, which keeps it visible and stops it counting. Totals are calculated, never stored.
+export const services = sqliteTable(
+    'services',
+    {
+        id: text('id').primaryKey(),
+        appointmentId: text('appointment_id').notNull(),
+        // Order among Services saved in one request, which all share the same recorded_at.
+        position: integer('position').notNull().default(0),
+        description: text('description').notNull(),
+        // Whole centavos: ₱2,500.50 is 250050. Decimals can round wrongly (0.1 + 0.2 is not 0.3).
+        amountCentavos: integer('amount_centavos').notNull(),
+        recordedBy: text('recorded_by').notNull(), // user.id
+        recordedAt: integer('recorded_at', { mode: 'timestamp_ms' }).notNull(),
+        crossedOutBy: text('crossed_out_by'), // user.id
+        crossedOutAt: integer('crossed_out_at', { mode: 'timestamp_ms' }),
+        crossedOutReason: text('crossed_out_reason'),
+    },
+    (t) => [
+        index('services_appointment_idx').on(t.appointmentId),
+        check('services_amount_check', sql`${t.amountCentavos} >= 0`),
+        check(
+            'services_crossed_out_check',
+            sql`(${t.crossedOutAt} IS NULL) = (${t.crossedOutBy} IS NULL) AND (${t.crossedOutAt} IS NULL) = (${t.crossedOutReason} IS NULL)`,
+        ),
+    ],
 );

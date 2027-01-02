@@ -120,7 +120,10 @@ function UserBlock() {
             <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white/10">
                 <UserRound className="size-5" aria-hidden />
             </span>
-            <span className="min-w-0 flex-1 truncate text-sm font-semibold">{me ? doctorName(me.name) : ''}</span>
+            <span className="min-w-0 flex-1 text-sm font-semibold">
+                <span className="block truncate">{me ? doctorName(me.name) : ''}</span>
+                <span className="block text-xs font-medium text-[#c9d5fb]">Version {__APP_VERSION__}</span>
+            </span>
             <button
                 type="button"
                 onClick={handleSignOut}
@@ -161,6 +164,7 @@ function PhoneMenu() {
                         <LogOut className="size-5" aria-hidden />
                         Sign out
                     </button>
+                    <p className="px-3 py-2 text-xs text-muted-foreground">Version {__APP_VERSION__}</p>
                 </div>
             )}
         </div>

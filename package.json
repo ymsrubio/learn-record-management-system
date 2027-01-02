@@ -12,6 +12,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "seed:dentist": "node scripts/seed-dentist.ts",
+    "seed:mock": "node scripts/seed-mock.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web"
   },
   "repository": {

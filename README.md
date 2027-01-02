@@ -61,6 +61,20 @@ You need Node.js and npm.
 
 The local database lives in `.wrangler/` and is not committed.
 
+## Try it with made-up data
+
+After step 4 above, you can fill your local database with a made-up clinic:
+
+```bash
+npm run seed:mock
+```
+
+It adds 14 fictional patients: adults, children with a guardian, patients still waiting for their intake form, and archived ones. It also adds a week of appointments around today, and treatment notes, including a locked one with an amendment. Sign in with your own Dentist account to see them. The Patients screen starts empty, so search for `pena` or `halimbawa`, or tick "Include archived" and search for `nakaraan`.
+
+- Running it again changes nothing. It tells you the data is already loaded.
+- `npm run seed:mock -- --reset` deletes the made-up patients, along with anything you added to them, and loads them again for the current week. Patients you added yourself stay.
+- It only works on your local database. There is no option to point it at the live site or a Preview, because the app cannot delete patients.
+
 ## Check your work
 
 ```bash
@@ -98,5 +112,5 @@ Each pull request also gets a Preview build from Cloudflare's "Workers Builds" c
 | `web/` | The React app |
 | `drizzle/` | Database migrations |
 | `test/` | API tests |
-| `scripts/` | One-off scripts, such as creating the Dentist |
+| `scripts/` | One-off scripts, such as creating the Dentist or loading made-up data |
 | `wrangler.jsonc` | Cloudflare settings, with a comment on each line |

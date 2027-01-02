@@ -11,11 +11,11 @@ describe('per-test storage isolation', () => {
             "INSERT INTO patients (id, full_name, created_at, updated_at) VALUES ('p1', 'Ana Cruz', 0, 0)",
         ).run();
         const res = await request('/api/patients', await signInAsDentist(app));
-        expect(await res.json()).toHaveLength(1);
+        expect(await res.json()).toMatchObject({ total: 1 });
     });
 
     it('does not see the previous test’s patient', async () => {
         const res = await request('/api/patients', await signInAsDentist(app));
-        expect(await res.json()).toEqual([]);
+        expect(await res.json()).toMatchObject({ total: 0 });
     });
 });

@@ -41,6 +41,6 @@ describe('GET /api/patients', () => {
         const session = await signInAsDentist(app);
         const res = await request('/api/patients', session);
         expect(res.status).toBe(200);
-        expect(await res.json()).toEqual([]);
+        expect(await res.json()).toEqual({ results: [], total: 0, matching: 0, nextOffset: null });
     });
 });

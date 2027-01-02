@@ -54,26 +54,29 @@ export type SearchOptions = {
     combine: 'all' | 'any';
 };
 
-type Row = {
+export type PatientColumns = {
     id: string;
     full_name: string;
     mobile_phone: string | null;
     birthdate: string | null;
     intake_completed_at: number | null;
     archived_at: number | null;
+    last_appointment_at: number | null;
+    next_appointment_at: number | null;
+};
+
+type Row = PatientColumns & {
     name_search: string;
     previous_surname_search: string | null;
     phone_search: string | null;
     guardian_phone_search: string | null;
-    last_appointment_at: number | null;
-    next_appointment_at: number | null;
 };
 
 type Db = ReturnType<typeof getDb>;
 
 export type PatientHit = ReturnType<typeof present>;
 
-function present(row: Row, today: string) {
+export function present(row: PatientColumns, today: string) {
     return {
         id: row.id,
         fullName: row.full_name,
@@ -88,14 +91,14 @@ function present(row: Row, today: string) {
 
 // The columns every list needs, with the Guardian's phone joined in, the latest Appointment that
 // has already started, and the soonest one still to come. Future Appointments are not "last".
-const selectPatients = (now: Date) => sql`
+export const selectPatients = (now: Date, extraColumns: SQL = sql.empty()) => sql`
     SELECT p.id, p.full_name, p.mobile_phone, p.birthdate, p.intake_completed_at, p.archived_at,
         p.name_search, p.previous_surname_search, p.phone_search, g.phone_search AS guardian_phone_search,
         (SELECT max(a.start_at) FROM appointments a WHERE a.patient_id = p.id AND a.start_at <= ${now.getTime()})
             AS last_appointment_at,
         (SELECT min(a.start_at) FROM appointments a
             WHERE a.patient_id = p.id AND a.start_at > ${now.getTime()} AND a.status = 'scheduled')
-            AS next_appointment_at
+            AS next_appointment_at${extraColumns}
     FROM patients p LEFT JOIN guardians g ON g.id = p.guardian_id`;
 
 const startsAWord = (text: string | null, word: string) => ` ${text ?? ''}`.includes(` ${word}`);

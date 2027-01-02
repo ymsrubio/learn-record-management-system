@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { Hourglass } from 'lucide-react';
-import { clinicDateOf, formatDate } from '@/lib/format';
+import { formatDate } from '@/lib/format';
+import { dateLine } from '@/lib/patient-list';
 
 export type PatientHit = {
     id: string;
@@ -13,6 +14,9 @@ export type PatientHit = {
     flags: { pendingIntake: boolean; archived: boolean };
     matchedOn?: 'name' | 'previousSurname' | 'phone' | 'guardianPhone';
     exactPhone?: 'own' | 'guardian' | null;
+    // Only GET /api/patients sends these two.
+    addedAt?: string;
+    lastSeenAt?: string | null;
 };
 
 // Only the reasons that are not obvious from the typed text get a line.
@@ -24,11 +28,7 @@ export const matchReason = (p: PatientHit) =>
 export const ageAndBirthdate = (p: PatientHit) =>
     p.age !== null && p.birthdate ? `${p.age} yrs · ${formatDate(p.birthdate)}` : null;
 
-export function appointmentLine(p: PatientHit) {
-    if (p.lastAppointmentAt) return `Last appointment ${formatDate(clinicDateOf(p.lastAppointmentAt))}`;
-    if (p.nextAppointmentAt) return `Next appointment ${formatDate(clinicDateOf(p.nextAppointmentAt))}`;
-    return 'No appointments yet';
-}
+export const appointmentLine = (p: PatientHit) => dateLine(p, 'appointment');
 
 export function PatientBadges({ flags }: { flags: PatientHit['flags'] }) {
     return (
@@ -49,8 +49,7 @@ export function PatientBadges({ flags }: { flags: PatientHit['flags'] }) {
 }
 
 // One Patient in a list (docs/design-brief.md section 3): enough to tell namesakes apart.
-// `side` sits beside the link, not inside it, so tapping it does not open the Patient Record.
-export function PatientRow({ patient: p, side, action }: { patient: PatientHit; side?: React.ReactNode; action?: React.ReactNode }) {
+export function PatientRow({ patient: p, action }: { patient: PatientHit; action?: React.ReactNode }) {
     const detail = [ageAndBirthdate(p), p.mobilePhone].filter(Boolean);
     const matched = matchReason(p);
 
@@ -66,7 +65,6 @@ export function PatientRow({ patient: p, side, action }: { patient: PatientHit; 
                     <p className="text-sm text-muted-foreground">{appointmentLine(p)}</p>
                     {matched && <p className="mt-1 text-sm font-semibold text-signal">{matched}</p>}
                 </Link>
-                {side && <div className="shrink-0 pr-3">{side}</div>}
             </div>
             {action && <div className="px-4 pb-4">{action}</div>}
         </div>

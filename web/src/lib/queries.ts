@@ -1,16 +1,28 @@
-import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { infiniteQueryOptions, keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api } from './api';
+import type { ListFilters } from './patient-list';
 
 // TanStack Query owns fetching state for us: loading, error, caching, refetch on focus.
 // Each query is a key (its cache identity) plus a function that returns data or throws.
-export const patientsQuery = queryOptions({
-    queryKey: ['patients'],
-    queryFn: async () => {
-        const res = await api.api.patients.$get();
-        if (!res.ok) throw new Error(`GET /api/patients failed with ${res.status}`);
-        return res.json();
-    },
-});
+export const patientListQuery = (filters: ListFilters) =>
+    infiniteQueryOptions({
+        queryKey: ['patients', 'list', filters],
+        queryFn: async ({ pageParam }) => {
+            const res = await api.api.patients.$get({
+                query: {
+                    sort: filters.sort,
+                    pendingIntake: String(filters.pendingIntake),
+                    notSeen: String(filters.notSeen),
+                    includeArchived: String(filters.includeArchived),
+                    offset: String(pageParam),
+                },
+            });
+            if (!res.ok) throw new Error(`GET /api/patients failed with ${res.status}`);
+            return res.json();
+        },
+        initialPageParam: 0,
+        getNextPageParam: (lastPage) => lastPage.nextOffset,
+    });
 
 // Search as you type: each distinct text is its own cache entry, and keepPreviousData keeps the
 // last results on screen while the next keystroke's request is in flight (no flash of "loading").

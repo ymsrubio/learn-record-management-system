@@ -7,6 +7,7 @@ import { getDb } from '../db/client';
 import { appointments, patients, patientViews } from '../db/schema';
 import { intakeSummary } from '../intake/record';
 import { loadNotes } from '../notes/load';
+import { listPatients, parseListQuery } from '../patients/list';
 import { normalizeName, normalizePhone } from '../patients/normalize';
 import { PATIENT_ARCHIVED } from '../patients/archived';
 import { appointmentStart, parseDetails, parseQuickAdd } from '../patients/validate';
@@ -16,10 +17,11 @@ import { appointmentStart, parseDetails, parseQuickAdd } from '../patients/valid
 // Handlers are chained onto the constructor (`.get(...)`, not `patientsRoutes.get(...)`) so the
 // exported type carries each route's shape for the front-end's RPC client.
 export const patientsRoutes = new Hono<AppEnv>()
+    // The Patients tab: everyone, one page at a time, in the chosen order.
     .get('/', async (c) => {
-        const db = getDb(c.env);
-        const rows = await db.select().from(patients);
-        return c.json(rows);
+        const query = parseListQuery(c.req.query());
+        if (!query.ok) return c.json({ errors: query.errors }, 400);
+        return c.json(await listPatients(getDb(c.env), query.value, c.var.clock.now(), c.var.clock.today()), 200);
     })
     // Quick add: a phone call gives a name and a number. The Patient is Pending Intake because
     // intake_completed_at stays null. An Appointment may ride along in the same request.

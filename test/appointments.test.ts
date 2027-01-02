@@ -133,6 +133,94 @@ describe('creating an Appointment', () => {
     });
 });
 
+describe('checking warnings before saving', () => {
+    const check = (session: Session, over: Record<string, string> = {}) =>
+        call(session, `/api/appointments/warnings?${new URLSearchParams({ date: '2026-11-03', time: '10:15', durationMinutes: '30', ...over })}`);
+
+    it('names every overlapping Appointment, oldest first', async () => {
+        const session = await signInAsDentist(app);
+        const juan = await addPatient(session);
+        const maria = await addPatient(session, 'Maria Santos');
+        const second = await book(session, maria, { time: '10:30', durationMinutes: 45 });
+        const first = await book(session, juan, { time: '10:00' });
+
+        const { res, body } = await check(session);
+        expect(res.status).toBe(200);
+        expect(body).toEqual({
+            warnings: {
+                overlaps: [
+                    { appointmentId: first.body.appointment.id, patientName: 'Juan Dela Cruz', startAt: '2026-11-03T02:00:00.000Z', durationMinutes: 30 },
+                    { appointmentId: second.body.appointment.id, patientName: 'Maria Santos', startAt: '2026-11-03T02:30:00.000Z', durationMinutes: 45 },
+                ],
+                outsideWorkingHours: false,
+            },
+        });
+    });
+
+    it('does not count Cancelled or back-to-back Appointments', async () => {
+        const session = await signInAsDentist(app);
+        const patientId = await addPatient(session);
+        await book(session, patientId, { time: '09:45' });
+        await book(session, patientId, { time: '10:45' });
+        const cancelled = await book(session, patientId, { time: '10:15' });
+        await call(session, `/api/appointments/${cancelled.body.appointment.id}/status`, { body: { status: 'cancelled' } });
+
+        expect((await check(session)).body.warnings.overlaps).toEqual([]);
+    });
+
+    it.each([
+        ['inside Working Hours', '2026-11-03', '11:30', '30', false],
+        ['running into lunch', '2026-11-03', '11:45', '30', true],
+        ['running past closing', '2026-11-03', '16:30', '45', true],
+        ['on a Sunday', '2026-11-01', '09:00', '30', true],
+        ['on a Saturday afternoon', '2026-11-07', '13:00', '30', false],
+    ])('says whether a time %s is outside Working Hours', async (_name, date, time, durationMinutes, outside) => {
+        const session = await signInAsDentist(app);
+        expect((await check(session, { date, time, durationMinutes })).body.warnings.outsideWorkingHours).toBe(outside);
+    });
+
+    it('leaves out only the Appointment named by excludeId', async () => {
+        const session = await signInAsDentist(app);
+        const patientId = await addPatient(session);
+        const mine = await book(session, patientId, { time: '10:00' });
+        const other = await book(session, patientId, { time: '10:30' });
+
+        const { body } = await check(session, { excludeId: mine.body.appointment.id });
+        expect(body.warnings.overlaps.map((o: any) => o.appointmentId)).toEqual([other.body.appointment.id]);
+    });
+
+    it('answers 400 with a message per field for missing or bad input', async () => {
+        const session = await signInAsDentist(app);
+        const errors = {
+            date: 'Choose a date.',
+            time: 'Choose a time.',
+            durationMinutes: 'Enter a whole number of minutes from 5 to 480.',
+        };
+        const missing = await call(session, '/api/appointments/warnings');
+        expect(missing.res.status).toBe(400);
+        expect(missing.body).toEqual({ errors });
+        const bad = await check(session, { date: '2026-02-31', time: '25:00', durationMinutes: 'soon' });
+        expect(bad.res.status).toBe(400);
+        expect(bad.body).toEqual({ errors });
+        for (const durationMinutes of ['', '4', '481', '30.5', '-30']) {
+            const { res, body } = await check(session, { durationMinutes });
+            expect(res.status, durationMinutes).toBe(400);
+            expect(body.errors, durationMinutes).toEqual({ durationMinutes: errors.durationMinutes });
+        }
+    });
+
+    it('saves nothing', async () => {
+        const session = await signInAsDentist(app);
+        const patientId = await addPatient(session);
+        await book(session, patientId, { time: '10:00' });
+        const list = () => call(session, '/api/appointments?from=2026-01-01&to=2027-01-01');
+        const before = (await list()).body;
+
+        await check(session);
+        expect((await list()).body).toEqual(before);
+    });
+});
+
 describe('editing an Appointment', () => {
     it('changes date, time, duration and reason and returns fresh warnings', async () => {
         const session = await signInAsDentist(app);
@@ -285,7 +373,7 @@ describe('the Patient Record timeline', () => {
 
 describe('access', () => {
     it('refuses every Appointment route without a session', async () => {
-        for (const [method, path] of [['GET', '/api/appointments?from=2026-11-03&to=2026-11-03'], ['POST', '/api/appointments'], ['POST', '/api/appointments/walk-in'], ['GET', '/api/appointments/x'], ['PATCH', '/api/appointments/x'], ['POST', '/api/appointments/x/status']]) {
+        for (const [method, path] of [['GET', '/api/appointments?from=2026-11-03&to=2026-11-03'], ['POST', '/api/appointments'], ['POST', '/api/appointments/walk-in'], ['GET', '/api/appointments/warnings?date=2026-11-03&time=09:00&durationMinutes=30'], ['GET', '/api/appointments/x'], ['PATCH', '/api/appointments/x'], ['POST', '/api/appointments/x/status']]) {
             expect((await request(path, { method })).status, `${method} ${path}`).toBe(401);
         }
     });

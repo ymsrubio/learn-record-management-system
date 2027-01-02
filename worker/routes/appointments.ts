@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { validator } from 'hono/validator';
 import { clinicInstant, type AppEnv } from '../clock';
 import { canChangeStatus, endOf, isWithinWorkingHours, walkInStart } from '../appointments/rules';
-import { parseCreate, parseEdit, parseStatus, parseWalkIn, startOf } from '../appointments/validate';
+import { parseCreate, parseEdit, parseStatus, parseWalkIn, parseWarningsQuery, startOf } from '../appointments/validate';
 import { auditOnCreate, auditOnUpdate } from '../db/audit';
 import { getDb } from '../db/client';
 import { appointments, patients, treatmentNotes } from '../db/schema';
@@ -38,7 +38,8 @@ function present(a: AppointmentRow, patientName: string, hasTreatmentNote: boole
 
 // Warnings never block saving. An overlap names the other non-cancelled Appointments whose time
 // range intersects this one (two ranges overlap when each starts before the other ends).
-async function warningsFor(db: Db, a: Pick<AppointmentRow, 'id' | 'startAt' | 'durationMinutes'>) {
+// `id` is the Appointment itself, so it is not its own overlap. One not saved yet has none.
+async function warningsFor(db: Db, a: { id?: string; startAt: Date; durationMinutes: number }) {
     const end = endOf(a.startAt, a.durationMinutes);
     const others = await db
         .select({ a: appointments, patientName: patients.fullName })
@@ -46,7 +47,7 @@ async function warningsFor(db: Db, a: Pick<AppointmentRow, 'id' | 'startAt' | 'd
         .innerJoin(patients, eq(patients.id, appointments.patientId))
         .where(
             and(
-                ne(appointments.id, a.id),
+                a.id ? ne(appointments.id, a.id) : undefined,
                 ne(appointments.status, 'cancelled'),
                 lt(appointments.startAt, end),
                 gt(sql`${appointments.startAt} + ${appointments.durationMinutes} * ${MINUTE_MS}`, a.startAt.getTime()),
@@ -151,6 +152,22 @@ export const appointmentsRoutes = new Hono<AppEnv>()
                 .values({ patientId: patient.id, startAt: walkInStart(c.var.clock.now()), walkIn: true, ...auditOnCreate(c) })
                 .returning();
             return c.json({ appointment: present(row, patient.fullName, false), warnings: await warningsFor(db, row) }, 201);
+        },
+    )
+    // What saving these values would warn about, for the form to show first. Reads only.
+    // Declared before '/:id' so "warnings" is not read as an id.
+    .get(
+        '/warnings',
+        validator('query', (query, c) => {
+            const parsed = parseWarningsQuery(query);
+            if (!parsed.ok) return c.json({ errors: parsed.errors }, 400);
+            const { date, time, durationMinutes, excludeId } = parsed.value;
+            return { date, time, durationMinutes: String(durationMinutes), excludeId };
+        }),
+        async (c) => {
+            const { date, time, durationMinutes, excludeId } = c.req.valid('query');
+            const startAt = clinicInstant(date, time);
+            return c.json({ warnings: await warningsFor(getDb(c.env), { id: excludeId, startAt, durationMinutes: Number(durationMinutes) }) });
         },
     )
     .get('/:id', async (c) => {
